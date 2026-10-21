@@ -20,7 +20,10 @@ OWNER_ONLY_ROUTES = {("POST", "/api/payments/{payment_id}/void"), ("POST", "/api
                      ("DELETE", "/api/settings/thickness/{thickness_id}"), ("POST", "/api/settings/payment-modes"),
                      ("PATCH", "/api/settings/payment-modes/{mode_id}"), ("GET", "/api/users"), ("POST", "/api/users"),
                      ("PATCH", "/api/users/{user_id}"), ("GET", "/api/jobs/prefill"),
-                     ("GET", "/api/jobs/{job_id}/history")}
+                     ("GET", "/api/jobs/{job_id}/history"), ("GET", "/api/reports/series"),
+                     ("GET", "/api/reports/daily"), ("POST", "/api/scrap-sales"), ("GET", "/api/scrap-sales"),
+                     ("POST", "/api/scrap-sales/{scrap_id}/void")}
+SCRAP = {"sold_on": "2026-10-21", "weight_kg": 1.5, "amount_rupees": 90, "buyer": "Test Buyer"}
 PASSWORDS = {"owner": "ownerpass1", "assistant": "asstpass12"}
 
 
@@ -56,7 +59,8 @@ def ids(api_owner):
                                                     "amount_rupees": 10}).json()
     asst = next(u for u in api_owner.get("/api/users").json() if u["username"] == "asst")
     merge = api_owner.post("/api/customers", json={"name": "Test Customer M"}).json()
-    return dict(merge_id=merge["id"], job_id=job["id"], doomed_id=doomed["id"], customer_id=job["customer_id"], estimate_id=est["id"],
+    scrap = api_owner.post("/api/scrap-sales", json=SCRAP).json()
+    return dict(scrap_id=scrap["id"], merge_id=merge["id"], job_id=job["id"], doomed_id=doomed["id"], customer_id=job["customer_id"], estimate_id=est["id"],
                 thickness_id=thickness["id"], mode_id=1, user_id=asst["id"], payment_id=payment["payments"][0]["id"])
 
 
@@ -102,6 +106,12 @@ def routes(ids, role="owner"):
         ("GET", "/api/reports/summary", {"params": {"start": "2026-10-01", "end": "2026-11-01"}}),
         ("GET", "/api/reports/weekly", {"params": {"start": "2026-10-01"}}),
         ("GET", "/api/reports/monthly", {"params": {"year": 2026}}),
+        ("GET", "/api/reports/series", {"params": {"start": "2026-10-01", "end": "2026-11-01", "granularity": "week"}}),
+        ("GET", "/api/reports/daily", {"params": {"date": "2026-10-21"}}),
+        ("GET", "/api/dashboard", {}),
+        ("POST", "/api/scrap-sales", {"json": SCRAP}),
+        ("GET", "/api/scrap-sales", {"params": {"start": "2026-10-01", "end": "2026-11-01"}}),
+        ("POST", "/api/scrap-sales/{scrap_id}/void", {"json": {"reason": "typo"}}),
         ("POST", "/api/jobs/{job_id}/delete", {"json": {"reason": "duplicate"}}),
         ("POST", "/api/logout", {}),
     ]
@@ -111,7 +121,7 @@ def routes(ids, role="owner"):
         cid = ids["merge_id"] if template.endswith("/merge") else c      # the merge route merges M into the main customer
         out.append((method, template, template.format(
             job_id=job_id, estimate_id=e, thickness_id=ids["thickness_id"], mode_id=ids["mode_id"], user_id=ids["user_id"],
-            payment_id=ids["payment_id"], customer_id=cid), kw))
+            payment_id=ids["payment_id"], customer_id=cid, scrap_id=ids["scrap_id"]), kw))
     return out
 
 
@@ -148,7 +158,7 @@ def test_assistant_matrix(api_asst, api_owner, ids):
             if leaked_keys(r.json()):
                 bad.append((method, path, "leaks", leaked_keys(r.json())))
     assert bad == []
-    assert ok == 23      # +2: GET /estimates and GET /estimates/{id}/order-draft
+    assert ok == 24      # +1: GET /dashboard (the only new route an assistant may call)
     assert api_owner.get(f"/api/jobs/{ids['doomed_id']}").status_code == 200  # forbidden delete did nothing
 
 
@@ -218,6 +228,10 @@ def test_assistant_403_and_404_bodies_carry_no_data(api_asst, ids):
         (403, api_asst.post(f"/api/jobs/{ids['doomed_id']}/delete", json={"reason": "x"})),
         (403, api_asst.patch(f"/api/jobs/{ids['job_id']}", json={"density": 8})),
         (403, api_asst.get("/api/reports/summary", params=report)),
+        (403, api_asst.get("/api/reports/series", params={**report, "granularity": "day"})),
+        (403, api_asst.get("/api/reports/daily", params={"date": "2026-10-21"})),
+        (403, api_asst.get("/api/scrap-sales")),
+        (403, api_asst.post("/api/scrap-sales", json=SCRAP)),
         (404, api_asst.get("/api/jobs/99999")),
         (404, api_asst.get("/api/estimates/99999")),
     ]

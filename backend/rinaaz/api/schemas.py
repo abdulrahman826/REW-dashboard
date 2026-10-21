@@ -96,6 +96,14 @@ class VoidIn(BaseModel):
     reason: Reason
 
 
+class ScrapSaleIn(BaseModel):
+    sold_on: date
+    weight_kg: Kg
+    amount_rupees: Rupees
+    buyer: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = None
+    note: Note | None = None
+
+
 class DeleteIn(BaseModel):
     reason: str
 

@@ -3,7 +3,8 @@ Assistants never receive profit, cost or scrap-value fields."""
 from fastapi import APIRouter, FastAPI
 from starlette.middleware.sessions import SessionMiddleware
 
-from rinaaz.api import auth, customers, estimates, jobs, payments, reference, reports, settings, users
+from rinaaz.api import (auth, customers, dashboard, estimates, jobs, payments, reference, reports, scrap, settings,
+                        users)
 from rinaaz.db import init_db, make_engine, make_session_factory
 
 
@@ -16,7 +17,7 @@ def create_app(database_url: str, secret_key: str, **options) -> FastAPI:
     app.state.engine, app.state.session_factory, app.state.options = engine, factory, options
 
     api = APIRouter(prefix="/api")
-    for module in (auth, reference, customers, jobs, payments, estimates, reports, settings, users):
+    for module in (auth, reference, customers, jobs, payments, estimates, reports, scrap, dashboard, settings, users):
         api.include_router(module.router)
     app.include_router(api)
     return app

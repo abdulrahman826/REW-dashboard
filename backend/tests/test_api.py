@@ -119,7 +119,7 @@ def test_extra_cutting_and_summary(owner):
     assert owner.post("/api/jobs/extra", json={"customer_name": "Test Customer B", "order_date": "2026-10-21",
                                                "amount_rupees": 500}).status_code == 201
     s = owner.get("/api/reports/summary", params={"start": "2026-10-01", "end": "2026-11-01"}).json()
-    assert s["income_paise"] == 195000 and abs(s["profit"] - 1185.511062528) < 1e-6
+    assert s["income_paise"] == 195000 and abs(s["profit"] - 1127.99390208) < 1e-6   # D-1: 627.99390208 cut margin + 500 extra
     assert len(owner.get("/api/reports/weekly", params={"start": "2026-10-01", "weeks": 4}).json()) == 4
     assert len(owner.get("/api/reports/monthly", params={"year": 2026}).json()) == 12
 

@@ -6,7 +6,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from rinaaz import services as svc
-from rinaaz.models import AuditLog, Customer, Estimate, Job, PaymentMode, Payment, User
+from rinaaz.models import AuditLog, Customer, Estimate, Job, PaymentMode, Payment, ScrapSale, User
+from rinaaz.payments import paid_by_job
 
 
 def utc(moment: datetime | None) -> datetime | None:
@@ -39,6 +40,20 @@ def job_out(s: Session, job: Job, user: User, paid: int | None = None, customer:
         out.update(sheet_cost_per_kg=job.sheet_cost_per_kg, scrap_per_kg=job.scrap_per_kg, sheet_cost=job.sheet_cost,
                    margin=margin, est_scrap_value=scrap, excel_profit=excel, rates_source=job.rates_source)
     return out
+
+
+def jobs_out(s: Session, jobs: list[Job], user: User) -> list[dict]:
+    """job_out for many orders: one grouped payments query and one customer-name query."""
+    paid = paid_by_job(s, [j.id for j in jobs])
+    cids = {j.customer_id for j in jobs}
+    names = dict(s.execute(select(Customer.id, Customer.name).where(Customer.id.in_(cids))).all()) if cids else {}
+    return [job_out(s, j, user, paid.get(j.id, 0), names[j.customer_id]) for j in jobs]
+
+
+def scrap_sale_out(sale: ScrapSale) -> dict:
+    return {"id": sale.id, "sold_on": sale.sold_on, "weight_kg": sale.weight_kg, "amount_paise": sale.amount_paise,
+            "buyer": sale.buyer, "note": sale.note, "voided": sale.voided_at is not None,
+            "void_reason": sale.void_reason}
 
 
 def audit_out(row: AuditLog, username: str | None) -> dict:
