@@ -1,0 +1,95 @@
+# API contract v2 (source of truth for backend tasks and the frontend)
+
+Base path `/api`. JSON in and out. Auth: signed session cookie set by `POST /api/login`. Errors are `{"detail": "..."}` with: 401 not logged in/expired, 403 wrong role, 404 not found, 409 conflict, 422 invalid input, 429 too many logins. Roles: `owner`, `assistant`.
+
+Conventions: money is integer **paise** in fields named `*_paise` (and whole rupees in `amount_rupees` where the existing contract has it). Weights/dimensions/rates are JSON numbers. Dates are `YYYY-MM-DD`; timestamps ISO-8601 UTC. Lists that can grow return `{"items": [...], "total": N}` and accept `limit` (1-1000, default 50) and `offset`.
+
+**Owner-only data** (never in any assistant response, including estimates, lists, exports, audit and errors): profit, margin, sheet cost, `sheet_cost_per_kg`, `scrap_per_kg`, scrap value, `material_cost`, `margin_incl_scrap`, `rates_source`, density edits.
+
+## Auth and session
+| Method Path | Role | Body / query | Response |
+|---|---|---|---|
+| `POST /login` | any | `{username,password}` | `{username, role, expires_at}`; 429 + `Retry-After` after 5 failures / 10 min per username+IP |
+| `POST /logout` | any | - | `{ok:true}` |
+| `GET /me` | user | - | `{id, username, role, expires_at}` |
+| `POST /me/password` | user | `{current, new}` (new >= 8 chars) | `{ok:true}`; 422 if current wrong |
+| `GET /health` | none | - | `{status:"ok", schema_version}` (no data) |
+
+Session lifetime: `RINAAZ_SESSION_HOURS` (default 12), absolute from login; after that 401.
+
+## Reference data and settings
+| Method Path | Role | Notes |
+|---|---|---|
+| `GET /reference` | user | `{density, thickness_mm:[...], payment_modes:[{id,name}], business:{name,address,phone,quote_footer}, rates_configured:bool, rounding:"half-up (provisional)"}`; active items only |
+| `GET /settings` | owner | `{density, business:{...}, default_sheet_cost_per_kg, default_scrap_per_kg, thickness:[{id,mm}], payment_modes:[{id,name,active}], session_hours, backup_dir}` |
+| `PUT /settings` | owner | partial `{density?, business?:{...}, default_sheet_cost_per_kg?, default_scrap_per_kg?}`; each changed key audited |
+| `POST /settings/thickness` `{mm}` / `DELETE /settings/thickness/{id}` | owner | unique positive mm |
+| `POST /settings/payment-modes` `{name}` / `PATCH /settings/payment-modes/{id}` `{name?,active?}` | owner | never deletes (history keeps the name) |
+| `GET /users` / `POST /users` `{username,password,role:"assistant"}` / `PATCH /users/{id}` `{active?,password?}` | owner | cannot deactivate yourself or the last active owner; passwords >= 8 chars; passwords never returned |
+
+## Customers
+| Method Path | Role | Notes |
+|---|---|---|
+| `GET /customers?q&limit&offset` | user | items `{id,name,phone,place,outstanding_paise,credit_paise,open_orders,orders}`; merged-away customers hidden |
+| `POST /customers` `{name,phone?,place?}` | user | create or update contact (audited) -> `{id,name}` |
+| `GET /customers/{id}` | user | `{id,name,phone,place,notes,invoiced_paise,collected_paise,outstanding_paise,credit_paise, open_orders:[job_out], recent_orders:[job_out], payments:[payment_out]}` |
+| `PATCH /customers/{id}` `{name?,phone?,place?,notes?}` | user | 409 if the new name equals another customer (message suggests merging); audited |
+| `POST /customers/{id}/merge` `{into_id}` | owner | moves orders, payments, estimates; source hidden; -> `{moved:{orders,payments,estimates}}` |
+| `POST /customers/{id}/apply-credit` | user | applies unallocated credit to oldest open orders -> `{applied_paise, payments:[payment_out]}` |
+
+`outstanding_paise` = sum over the customer's live orders of (amount - payments linked to that order, floor 0). `credit_paise` = sum of unlinked, non-voided payments. They are **not netted**.
+
+## Orders (`job_out`)
+`job_out` (all roles): `id, order_no, kind ('cut'|'extra_cutting'), customer_id, customer, order_date, width_in, height_in, thickness_mm, pieces, weight_kg, price_per_kg, density, amount_rupees, payment_mode_id, status ('PAID'|'DUE'), paid_paise, due_paise, notes, sheet_weight_kg, waste_kg, negative_waste, estimate_id, created_at`. Owner additionally: `sheet_cost_per_kg, scrap_per_kg, sheet_cost, margin, est_scrap_value, excel_profit, rates_source ('entered'|'default')`. (`margin` = amount - sheet cost; `est_scrap_value` = waste x scrap rate, **unrealized**; `excel_profit` = margin + est_scrap_value, label "Excel-style profit".)
+
+| Method Path | Role | Notes |
+|---|---|---|
+| `POST /jobs` | user | body: `customer_name, order_date?, width_in, height_in, thickness_mm, pieces, weight_kg (measured), price_per_kg, payment_mode_id?, paid? , estimate_id?, notes?` plus, **owner only**, `sheet_cost_per_kg?, scrap_per_kg?, density?`. Omitted rates -> owner defaults (`rates_source=default`); defaults unset -> 422. Assistant sending any owner-only field -> 403 |
+| `POST /jobs/extra` | user | `{customer_name, order_date?, amount_rupees, payment_mode_id?, paid?, notes?}` |
+| `GET /jobs?q&status&start&end&customer_id&kind&rates_source&sort&order&limit&offset` | user | `q` matches customer name or order number; `status` PAID\|DUE; `sort` in `order_date,order_no,amount`; `rates_source` owner-only filter -> `{items,total}` |
+| `GET /jobs/{id}` | user | `job_out` + `payments:[payment_out]` |
+| `PATCH /jobs/{id}` | user | cut orders: any of order_date,width_in,height_in,thickness_mm,pieces,weight_kg,price_per_kg,payment_mode_id,notes; owner-only: density,sheet_cost_per_kg,scrap_per_kg (setting rates sets `rates_source=entered`). Extra cutting: order_date, amount_rupees, payment_mode_id, notes |
+| `POST /jobs/{id}/delete` `{reason}` | owner | payments detach to customer credit (D-4) |
+| `GET /jobs/{id}/history` | owner | audit rows for this order |
+| `GET /jobs/prefill` | owner | `{sheet_cost_per_kg, scrap_per_kg, source:"last_order"\|"settings"\|null, from_order_no}` |
+
+## Payments (`payment_out`: `id, customer_id, customer, job_id, order_no, paid_on, amount_paise, mode_id, mode, note, voided, void_reason, created_at, created_by`)
+| Method Path | Role | Notes |
+|---|---|---|
+| `POST /payments` `{customer_id, amount_rupees, paid_on?, mode_id?, job_id?, note?}` | user | with `job_id`: capped at what the order owes, excess becomes credit (D-3); without: settles oldest open orders first, remainder credit -> `{payments:[payment_out], credit_created_paise}` |
+| `GET /payments?customer_id&job_id&start&end&include_voided&limit&offset` | user | `{items,total}` newest first |
+| `POST /payments/{id}/void` `{reason}` | owner | D-5 |
+| `GET /dues?limit&offset` | user | `{items:[{customer_id,name,phone,outstanding_paise,credit_paise,oldest_due_date,open_orders}], total, total_outstanding_paise, total_credit_paise}` customers with outstanding > 0 |
+
+## Estimates
+| Method Path | Role | Notes |
+|---|---|---|
+| `POST /calc/order` | user | same inputs as `POST /jobs` (rates optional) -> `{sheet_weight_kg, amount_rupees, waste_kg, negative_waste}` (+ owner: `sheet_cost, margin, est_scrap_value, excel_profit`) |
+| `POST /calc/estimate` | user | `{pieces, side_a_in, side_b_in, thickness_mm, sell_per_kg, loss_share=0.3}` plus owner-only `density?, sheet_cost_per_kg?, scrap_per_kg?` -> `{total_weight_kg, usable_weight_kg, loss_weight_kg, sell_value}` (+ owner: `material_cost, margin, est_scrap_value, margin_incl_est_scrap`) |
+| `POST /estimates` | user | same body + `customer_name?, note?` -> `estimate_out` |
+| `GET /estimates?q&limit&offset` | user | `{items:[estimate_out]}` with `converted_order_no` or null |
+| `GET /estimates/{id}` | user | `estimate_out` = `{id, customer_id, customer, created_at, inputs, results, note, converted_order_no}` (assistant: masked) |
+| `GET /estimates/{id}/order-draft` | user | `{customer_name, width_in, height_in, thickness_mm, pieces, price_per_kg, estimate_id, forecast_weight_kg}`; weight must be measured and entered (D-11) |
+
+## Scrap sales (owner)
+`POST /scrap-sales {sold_on, weight_kg, amount_rupees, buyer?, note?}`, `GET /scrap-sales?start&end`, `POST /scrap-sales/{id}/void {reason}` -> `scrap_sale_out {id,sold_on,weight_kg,amount_paise,buyer,note,voided,void_reason}`.
+
+## Reports and dashboard
+All report endpoints: owner. Range is `start <= date < end` (end exclusive).
+- `GET /reports/summary?start&end` -> `{orders, billed_paise, collected_paise, outstanding_now_paise, credit_now_paise, paid_on_period_orders_paise, due_on_period_orders_paise, margin (billed orders, excl. scrap), scrap_sold {weight_kg, amount_paise}, est_unsold_scrap_value (not counted), est_scrap_weight_kg, scrap_on_hand_kg, profit (= margin + scrap_sold amount in rupees), sheet_weight_kg}`. Legacy keys `income_paise, paid_paise, due_paise` remain (= billed, paid_on_period_orders, due_on_period_orders).
+- `GET /reports/series?granularity=day|week|month&start&end` -> `[{period_start, period_end, orders, billed_paise, collected_paise, margin, scrap_sold_paise, profit}]` (zero-filled, no gaps).
+- `GET /reports/daily?date` -> `{date, summary, orders:[job_out], payments:[payment_out], scrap_sales:[...]}`.
+- `GET /reports/weekly?start&weeks` and `GET /reports/monthly?year` keep their v1 shape (`profit`, `income_paise`).
+- `GET /dashboard` -> owner: `{today:{orders,billed_paise,collected_paise}, month:{summary...}, outstanding_total_paise, credit_total_paise, rates_to_review, series_weekly:[last 8 weeks], recent_orders:[job_out], top_dues:[5]}`; assistant: `{today:{orders,billed_paise,collected_paise}, outstanding_total_paise, recent_orders, top_dues}` with no margin/profit/scrap fields at all.
+
+## Exports (owner), `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `Content-Disposition: attachment; filename=...`
+`GET /export/orders.xlsx` (same filters as `/jobs`, no paging), `/export/dues.xlsx`, `/export/payments.xlsx` (filters as `/payments`), `/export/report.xlsx?start&end&granularity`, `/export/customer/{id}.xlsx` (statement). Header row, real numeric cells (not text), rupee columns in rupees with 2 decimals, a totals row where meaningful. Financial columns are owner-only; assistants get 403 on every export.
+
+## Audit (owner)
+`GET /audit?entity&entity_id&user_id&action&start&end&limit&offset` -> `{items:[{id,at,user,entity,entity_id,action,before,after,changes:[{field,before,after}]}], total}`; newest first. Entities: job, payment, customer, estimate, scrap_sale, setting, user, backup.
+
+## Backups (owner)
+`GET /backups` -> `[{name,created_at,size_bytes,sha256,verified,schema_version}]`; `POST /backups` -> the new item (integrity-checked); `GET /backups/{name}/download` (file); restore is offline only (see docs/OPERATIONS.md).
+
+## Static
+Everything outside `/api` serves the built frontend (`frontend/dist`) with SPA fallback to `index.html`; unknown `/api/...` paths return JSON 404.
