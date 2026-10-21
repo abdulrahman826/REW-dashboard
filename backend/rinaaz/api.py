@@ -105,7 +105,7 @@ def create_app(database_url: str, secret_key: str) -> FastAPI:
     engine = make_engine(database_url)
     init_db(engine)
     factory = make_session_factory(engine)
-    app = FastAPI(title="Rinaaz")
+    app = FastAPI(title="Rinaaz", docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(SessionMiddleware, secret_key=secret_key, same_site="lax", https_only=False)
     app.state.engine, app.state.session_factory = engine, factory
 
@@ -160,6 +160,14 @@ def create_app(database_url: str, secret_key: str) -> FastAPI:
                        sheet_cost=job.sheet_cost, scrap_value=job.scrap_value, profit=job.profit)
         return out
 
+    def mask_estimate(user: User, inputs: dict, results: dict) -> tuple[dict, dict]:
+        """Assistants never see cost, margin or scrap figures (R5); the owner gets everything."""
+        if user.role == "owner":
+            return inputs, results
+        return ({k: v for k, v in inputs.items() if k not in ("sheet_cost_per_kg", "scrap_per_kg")},
+                {k: v for k, v in results.items()
+                 if k not in ("material_cost", "margin", "scrap_value", "margin_incl_scrap")})
+
     api = APIRouter(prefix="/api")
 
     # ----- auth -----
@@ -206,7 +214,7 @@ def create_app(database_url: str, secret_key: str) -> FastAPI:
         f = guarded(lambda: calc.estimate_figures(
             body.pieces, body.side_a_in, body.side_b_in, body.thickness_mm, body.density or svc.default_density(s),
             body.sell_per_kg, body.sheet_cost_per_kg, body.scrap_per_kg, body.loss_share))
-        return f.__dict__
+        return mask_estimate(user, {}, f.__dict__)[1]
 
     # ----- customers -----
     @api.get("/customers")
@@ -289,14 +297,16 @@ def create_app(database_url: str, secret_key: str) -> FastAPI:
         data = body.model_dump(exclude={"customer_name"})
         data["density"] = body.density or svc.default_density(s)
         e = guarded(lambda: svc.save_estimate(s, user, customer_name=body.customer_name, **data))
-        return {"id": e.id, "inputs": e.inputs, "results": e.results}
+        inputs, results = mask_estimate(user, e.inputs, e.results)
+        return {"id": e.id, "inputs": inputs, "results": results}
 
     @api.get("/estimates/{estimate_id}")
     def get_estimate(estimate_id: int, user: Me, s: DB):
         e = s.get(Estimate, estimate_id)
         if e is None:
             raise HTTPException(404, f"estimate {estimate_id}")
-        return {"id": e.id, "customer_id": e.customer_id, "inputs": e.inputs, "results": e.results}
+        inputs, results = mask_estimate(user, e.inputs, e.results)
+        return {"id": e.id, "customer_id": e.customer_id, "inputs": inputs, "results": results}
 
     # ----- reports (owner only: they expose profit) -----
     @api.get("/reports/summary")

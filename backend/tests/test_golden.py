@@ -1,0 +1,48 @@
+"""Excel's cached values (numbers only) checked through calc and through the owner API."""
+import json
+from pathlib import Path
+
+import pytest
+
+from rinaaz import calc
+
+V = json.loads((Path(__file__).parent / "golden_vectors.json").read_text())
+ORDER, EST = V["order_row15"], V["estimator_sheet1"]
+TOL = 1e-9
+
+
+def close(actual, expected):
+    assert abs(float(actual) - expected) < TOL, (actual, expected)
+
+
+def test_order_vector_through_calc():
+    f = calc.order_figures(**ORDER["inputs"])
+    for k, v in ORDER["expected"].items():
+        close(getattr(f, k), v)
+
+
+def test_estimate_vector_through_calc():
+    f = calc.estimate_figures(**EST["inputs"])
+    for k, v in EST["expected"].items():
+        close(getattr(f, k), v)
+
+
+def test_order_vector_through_api(api_owner):
+    r = api_owner.post("/api/calc/order", json=ORDER["inputs"])
+    assert r.status_code == 200
+    for k, v in ORDER["expected"].items():
+        close(r.json()[k], v)
+
+
+def test_estimate_vector_through_api(api_owner):
+    r = api_owner.post("/api/calc/estimate", json=EST["inputs"])
+    assert r.status_code == 200
+    for k, v in EST["expected"].items():
+        close(r.json()[k], v)
+
+
+def test_order_vector_saved_as_job(api_owner):
+    r = api_owner.post("/api/jobs", json={**ORDER["inputs"], "customer_name": "Test Customer A"})
+    assert r.status_code == 201
+    for k in ("amount_rupees", "sheet_weight_kg", "waste_kg", "profit"):
+        close(r.json()[k], ORDER["expected"][k])

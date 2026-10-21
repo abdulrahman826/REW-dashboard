@@ -22,3 +22,33 @@ def session(engine):
 @pytest.fixture()
 def user(session):
     return session.query(User).filter_by(username="owner").one()
+
+
+# ---- API fixtures (shared by test_golden / test_authorization) ----
+@pytest.fixture()
+def api_app(tmp_path):
+    from rinaaz.api import create_app
+    from rinaaz.cli import create_user
+
+    url = f"sqlite:///{tmp_path / 'api.db'}"
+    create_user(url, "owner", "owner", "ownerpass1")
+    create_user(url, "asst", "assistant", "asstpass12")
+    return create_app(url, secret_key="test-secret-test-secret")
+
+
+def api_login(app, username, password):
+    from fastapi.testclient import TestClient
+
+    c = TestClient(app)
+    assert c.post("/api/login", json={"username": username, "password": password}).status_code == 200
+    return c
+
+
+@pytest.fixture()
+def api_owner(api_app):
+    return api_login(api_app, "owner", "ownerpass1")
+
+
+@pytest.fixture()
+def api_asst(api_app):
+    return api_login(api_app, "asst", "asstpass12")

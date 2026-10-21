@@ -1,0 +1,211 @@
+"""Authorization matrix, assistant leak scan, docs and session hardening (API level)."""
+import pytest
+from fastapi.testclient import TestClient
+
+from rinaaz.models import User
+
+ORDER = dict(width_in=12, height_in=48, thickness_mm=2, pieces=2, weight_kg=10, price_per_kg=145,
+             sheet_cost_per_kg=70, scrap_per_kg=33, density=7.9)
+JOB = {**ORDER, "customer_name": "Test Customer A", "order_date": "2026-10-21"}
+EST = dict(pieces=2, side_a_in=9, side_b_in=88, thickness_mm=3, density=8.2, sell_per_kg=200,
+           sheet_cost_per_kg=86, scrap_per_kg=33, loss_share=0.3)
+# Assistants legitimately SEND the rates (R6); responses must never contain any of these keys.
+FORBIDDEN = {"profit", "margin", "sheet_cost", "sheet_cost_per_kg", "scrap_per_kg", "scrap_value", "material_cost",
+             "margin_incl_scrap"}
+OWNER_ONLY_ROUTES = {("GET", "/api/reports/summary"), ("GET", "/api/reports/weekly"),
+                     ("GET", "/api/reports/monthly"), ("POST", "/api/jobs/{job_id}/delete")}
+
+
+def leaked_keys(node) -> set:
+    """Every forbidden key found anywhere in a JSON value (dicts and lists, any depth)."""
+    if isinstance(node, dict):
+        return (FORBIDDEN & node.keys()) | set().union(*(leaked_keys(v) for v in node.values()), set())
+    if isinstance(node, list):
+        return set().union(*(leaked_keys(v) for v in node), set())
+    return set()
+
+
+def test_leak_scanner_finds_nested_keys():
+    assert leaked_keys({"a": [{"b": {"profit": 1}}], "c": [[{"scrap_per_kg": 1}]]}) == {"profit", "scrap_per_kg"}
+    assert leaked_keys([{"x": 1}, "profit", {"y": [2]}]) == set()
+
+
+@pytest.fixture()
+def ids(api_owner):
+    """Data created by the owner: a job, a second job (to delete), a customer, an estimate."""
+    job = api_owner.post("/api/jobs", json=JOB).json()
+    doomed = api_owner.post("/api/jobs", json=JOB).json()
+    est = api_owner.post("/api/estimates", json={**EST, "customer_name": "Test Customer A"}).json()
+    return dict(job_id=job["id"], doomed_id=doomed["id"], customer_id=job["customer_id"], estimate_id=est["id"])
+
+
+def routes(ids):
+    """(method, template, path, request kwargs) for every /api route except login. Logout is last."""
+    c, e = ids["customer_id"], ids["estimate_id"]
+    table = [
+        ("GET", "/api/me", {}),
+        ("GET", "/api/reference", {}),
+        ("POST", "/api/calc/order", {"json": ORDER}),
+        ("POST", "/api/calc/estimate", {"json": EST}),
+        ("GET", "/api/customers", {}),
+        ("POST", "/api/customers", {"json": {"name": "Test Customer B"}}),
+        ("POST", "/api/jobs", {"json": JOB}),
+        ("POST", "/api/jobs/extra", {"json": {"customer_name": "Test Customer A", "amount_rupees": 300}}),
+        ("GET", "/api/jobs", {}),
+        ("GET", "/api/jobs/{job_id}", {}),
+        ("PATCH", "/api/jobs/{job_id}", {"json": {"weight_kg": 9.5}}),
+        ("POST", "/api/payments", {"json": {"customer_id": c, "amount_rupees": 100}}),
+        ("GET", "/api/dues", {}),
+        ("POST", "/api/estimates", {"json": EST}),
+        ("GET", "/api/estimates/{estimate_id}", {}),
+        ("GET", "/api/reports/summary", {"params": {"start": "2026-10-01", "end": "2026-11-01"}}),
+        ("GET", "/api/reports/weekly", {"params": {"start": "2026-10-01"}}),
+        ("GET", "/api/reports/monthly", {"params": {"year": 2026}}),
+        ("POST", "/api/jobs/{job_id}/delete", {"json": {"reason": "duplicate"}}),
+        ("POST", "/api/logout", {}),
+    ]
+    out = []
+    for method, template, kw in table:
+        job_id = ids["doomed_id"] if template.endswith("/delete") else ids["job_id"]
+        out.append((method, template, template.format(job_id=job_id, estimate_id=e), kw))
+    return out
+
+
+def test_route_table_covers_every_api_route(api_app, ids):
+    spec = api_app.openapi()["paths"]  # the schema is generated on demand even though /openapi.json is disabled
+    actual = {(m.upper(), path) for path, ops in spec.items() for m in ops if path.startswith("/api")}
+    table = {(m, tpl) for m, tpl, _, _ in routes(ids)} | {("POST", "/api/login")}
+    assert actual == table
+
+
+def test_anonymous_gets_401_on_every_route_but_login(api_app, ids):
+    anon = TestClient(api_app)
+    bad = []
+    for method, tpl, path, kw in routes(ids):
+        if tpl == "/api/logout":
+            continue  # idempotent: clearing an absent session reveals and changes nothing
+        r = anon.request(method, path, **kw)
+        if r.status_code != 401:
+            bad.append((method, path, r.status_code))
+    assert bad == []
+
+
+def test_assistant_matrix(api_asst, api_owner, ids):
+    bad, ok = [], 0
+    for method, tpl, path, kw in routes(ids):
+        r = api_asst.request(method, path, **kw)
+        if (method, tpl) in OWNER_ONLY_ROUTES:
+            if r.status_code != 403:
+                bad.append((method, path, r.status_code))
+        elif r.status_code >= 400:
+            bad.append((method, path, r.status_code))
+        else:
+            ok += 1
+            if leaked_keys(r.json()):
+                bad.append((method, path, "leaks", leaked_keys(r.json())))
+    assert bad == []
+    assert ok == 16
+    assert api_owner.get(f"/api/jobs/{ids['doomed_id']}").status_code == 200  # forbidden delete did nothing
+
+
+@pytest.mark.parametrize("field", ["density", "sheet_cost_per_kg", "scrap_per_kg"])
+def test_assistant_cannot_patch_owner_fields(api_asst, api_owner, ids, field):
+    before = api_owner.get(f"/api/jobs/{ids['job_id']}").json()
+    assert api_asst.patch(f"/api/jobs/{ids['job_id']}", json={field: 9}).status_code == 403
+    assert api_owner.get(f"/api/jobs/{ids['job_id']}").json() == before
+
+
+def test_owner_can_use_every_route(api_owner, ids):
+    bad = []
+    for method, tpl, path, kw in routes(ids):
+        r = api_owner.request(method, path, **kw)
+        if r.status_code >= 400:
+            bad.append((method, path, r.status_code))
+    assert bad == []
+
+
+def test_owner_still_sees_costs(api_owner, ids):
+    job = api_owner.get(f"/api/jobs/{ids['job_id']}").json()
+    est = api_owner.get(f"/api/estimates/{ids['estimate_id']}").json()
+    assert {"profit", "sheet_cost", "scrap_value"} <= job.keys()
+    assert {"sheet_cost_per_kg", "scrap_per_kg"} <= est["inputs"].keys()
+    assert {"material_cost", "margin", "scrap_value", "margin_incl_scrap"} <= est["results"].keys()
+    assert {"material_cost", "margin"} <= api_owner.post("/api/calc/estimate", json=EST).json().keys()
+
+
+def test_assistant_responses_never_leak_costs(api_asst, ids):
+    """Brief list: jobs list/get/post/patch/extra, calc order/estimate, estimate post/get, dues, customers."""
+    j, e = ids["job_id"], ids["estimate_id"]
+    calls = [
+        api_asst.get("/api/jobs"), api_asst.get(f"/api/jobs/{j}"), api_asst.post("/api/jobs", json=JOB),
+        api_asst.patch(f"/api/jobs/{j}", json={"weight_kg": 9.5}),
+        api_asst.post("/api/jobs/extra", json={"customer_name": "Test Customer A", "amount_rupees": 300}),
+        api_asst.post("/api/calc/order", json=ORDER), api_asst.post("/api/calc/estimate", json=EST),
+        api_asst.post("/api/estimates", json=EST), api_asst.get(f"/api/estimates/{e}"),
+        api_asst.get("/api/dues"), api_asst.get("/api/customers"),
+    ]
+    for r in calls:
+        assert r.status_code < 300, r.request.url
+        assert leaked_keys(r.json()) == set(), (r.request.method, str(r.request.url), leaked_keys(r.json()))
+
+
+def test_assistant_estimate_masking_keeps_non_cost_fields(api_asst, ids):
+    r = api_asst.post("/api/calc/estimate", json=EST).json()
+    assert {"total_weight_kg", "usable_weight_kg", "loss_weight_kg", "sell_value"} <= r.keys()
+    saved = api_asst.get(f"/api/estimates/{ids['estimate_id']}").json()
+    assert saved["inputs"]["sell_per_kg"] and saved["results"]["sell_value"]
+
+
+def test_assistant_403_and_404_bodies_carry_no_data(api_asst, ids):
+    report = {"start": "2026-10-01", "end": "2026-11-01"}
+    cases = [
+        (403, api_asst.post(f"/api/jobs/{ids['doomed_id']}/delete", json={"reason": "x"})),
+        (403, api_asst.patch(f"/api/jobs/{ids['job_id']}", json={"density": 8})),
+        (403, api_asst.get("/api/reports/summary", params=report)),
+        (404, api_asst.get("/api/jobs/99999")),
+        (404, api_asst.get("/api/estimates/99999")),
+    ]
+    for code, r in cases:
+        assert r.status_code == code
+        body = r.json()
+        assert set(body) == {"detail"} and isinstance(body["detail"], str)
+        assert "Test Customer A" not in r.text and "amount" not in r.text and leaked_keys(body) == set()
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+def test_api_docs_are_not_served(api_app, path):
+    assert TestClient(api_app).get(path).status_code == 404
+
+
+def test_wrong_password_and_unknown_user_are_indistinguishable(api_app):
+    c = TestClient(api_app)
+    a = c.post("/api/login", json={"username": "owner", "password": "wrong-password"})
+    b = c.post("/api/login", json={"username": "nobody", "password": "wrong-password"})
+    assert a.status_code == b.status_code == 401
+    assert a.json() == b.json()
+
+
+def test_deactivated_user_loses_existing_session(api_app, api_asst):
+    assert api_asst.get("/api/me").status_code == 200
+    with api_app.state.session_factory() as s:
+        s.query(User).filter_by(username="asst").one().active = False
+        s.commit()
+    assert api_asst.get("/api/me").status_code == 401
+    assert api_asst.get("/api/jobs").status_code == 401
+    assert TestClient(api_app).post("/api/login", json={"username": "asst", "password": "asstpass12"}).status_code == 401
+
+
+def test_tampered_session_cookie_is_rejected(api_app, api_owner):
+    good = api_owner.cookies.get("session")
+    assert good
+    for bad in (good[:-2] + ("AA" if not good.endswith("AA") else "BB"), "x" + good, "garbage", good.split(".")[0]):
+        c = TestClient(api_app)
+        c.cookies.set("session", bad)
+        assert c.get("/api/me").status_code == 401, bad
+
+
+@pytest.mark.parametrize("patch", [{"pieces": 0}, {"price_per_kg": -145}, {"customer_name": "   "}])
+def test_invalid_order_returns_422_and_creates_nothing(api_owner, patch):
+    assert api_owner.post("/api/jobs", json={**JOB, **patch}).status_code == 422
+    assert api_owner.get("/api/jobs").json() == []
+    assert api_owner.get("/api/customers").json() == []
