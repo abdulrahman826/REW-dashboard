@@ -24,9 +24,14 @@ DB = Annotated[Session, Depends(get_db, scope="function")]
 
 
 def current_user(request: Request, s: DB) -> User:
-    uid = request.session.get("uid")
-    user = s.get(User, uid) if uid else None
-    if user is None or not user.active:
+    """The logged-in user. 401 when the cookie lacks the login markers, is older than the (absolute) session
+    lifetime, predates a password change or deactivation, or belongs to an inactive user."""
+    sess, state = request.session, request.app.state
+    uid, iat, cv = sess.get("uid"), sess.get("iat"), sess.get("cv")
+    if not uid or not isinstance(iat, (int, float)) or cv is None or state.clock() - iat > state.session_hours * 3600:
+        raise HTTPException(401, "login required")
+    user = s.get(User, uid)
+    if user is None or not user.active or user.credential_version != cv:
         raise HTTPException(401, "login required")
     return user
 

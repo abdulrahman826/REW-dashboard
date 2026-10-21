@@ -1,3 +1,6 @@
+import logging
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import select
 
@@ -5,18 +8,53 @@ from rinaaz import users
 from rinaaz.api.deps import DB, Me, guarded
 from rinaaz.api.schemas import LoginIn, PasswordIn
 from rinaaz.models import Meta, User
-from rinaaz.security import verify_password
+from rinaaz.security import hash_password, verify_password
 
 router = APIRouter()
+log = logging.getLogger("rinaaz.auth")
+
+# Unknown usernames are verified against this, so they cost the same scrypt run as a wrong password.
+_DUMMY_HASH = hash_password("dummy-password-for-timing")
+_TOO_MANY = "too many attempts, try again later"      # generic: names no user and says nothing about the account
+
+
+def _key(username: str, request: Request) -> tuple:
+    return username.lower(), request.client.host if request.client else "unknown"
+
+
+def _locked(request: Request, key: tuple, what: str) -> None:
+    """429 + Retry-After while `key` is locked. Refused attempts are not recorded, so they never extend the lock."""
+    wait = request.app.state.throttle.retry_after(key)
+    if wait is not None:
+        log.warning("%s refused, locked: user=%.64r ip=%s retry_after=%ss", what, key[0], key[1], wait)
+        raise HTTPException(429, _TOO_MANY, headers={"Retry-After": str(wait)})
+
+
+def _failed(request: Request, key: tuple, what: str) -> None:
+    if request.app.state.throttle.fail(key):
+        log.warning("%s locked after repeated failures: user=%.64r ip=%s", what, key[0], key[1])
+
+
+def _session_out(request: Request, user: User) -> dict:
+    expires = datetime.fromtimestamp(request.session["iat"] + request.app.state.session_hours * 3600, timezone.utc)
+    return {"id": user.id, "username": user.username, "role": user.role, "expires_at": expires.replace(microsecond=0)}
 
 
 @router.post("/login")
 def login(body: LoginIn, request: Request, s: DB):
+    key = _key(body.username, request)
+    _locked(request, key, "login")
     user = s.scalars(select(User).where(User.username == body.username)).first()
-    if not user or not user.active or not verify_password(body.password, user.password_hash):
+    password_ok = verify_password(body.password, user.password_hash if user else _DUMMY_HASH)
+    if not (user and user.active and password_ok):
+        log.warning("login failed: user=%.64r ip=%s", body.username, key[1])
+        _failed(request, key, "login")
         raise HTTPException(401, "wrong username or password")
-    request.session["uid"] = user.id
-    return {"username": user.username, "role": user.role}
+    request.app.state.throttle.clear(key)
+    request.session.clear()
+    request.session.update(uid=user.id, iat=request.app.state.clock(), cv=user.credential_version)
+    log.info("login ok: user=%.64r ip=%s", user.username, key[1])
+    return _session_out(request, user)
 
 
 @router.post("/logout")
@@ -26,13 +64,26 @@ def logout(request: Request):
 
 
 @router.get("/me")
-def me(user: Me):
-    return {"username": user.username, "role": user.role}
+def me(request: Request, user: Me):
+    return _session_out(request, user)
 
 
 @router.post("/me/password")
-def change_password(body: PasswordIn, user: Me, s: DB):
-    guarded(lambda: users.change_own_password(s, user, body.current, body.new))
+def change_password(body: PasswordIn, request: Request, user: Me, s: DB):
+    key = _key(user.username, request)
+    _locked(request, key, "password change")
+
+    def change():
+        try:
+            users.change_own_password(s, user, body.current, body.new)
+        except users.WrongPassword:
+            log.warning("password change rejected, wrong current password: user_id=%s ip=%s", user.id, key[1])
+            _failed(request, key, "password change")
+            raise
+    guarded(change)
+    request.app.state.throttle.clear(key)
+    request.session["cv"] = user.credential_version      # this session survives; every other one of the user ends
+    log.info("password changed: user_id=%s by user_id=%s", user.id, user.id)
     return {"ok": True}
 
 

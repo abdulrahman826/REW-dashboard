@@ -1,24 +1,45 @@
 """HTTP API. Thin: parse input, check role, call services/calc/reports, shape output.
 Assistants never receive profit, cost or scrap-value fields."""
-from fastapi import APIRouter, FastAPI
+import logging
+import time
+
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.responses import JSONResponse
 from starlette.middleware.sessions import SessionMiddleware
 
-from rinaaz.api import (auth, customers, dashboard, estimates, exports, jobs, payments, reference, reports, scrap,
-                        settings, users)
+from rinaaz import logging_setup
+from rinaaz.api import (audit, auth, customers, dashboard, estimates, exports, jobs, payments, reference, reports,
+                        scrap, settings, users)
 from rinaaz.db import init_db, make_engine, make_session_factory
+from rinaaz.throttle import LoginThrottle
+
+log = logging.getLogger("rinaaz.http")
 
 
-def create_app(database_url: str, secret_key: str, **options) -> FastAPI:
+def create_app(database_url: str, secret_key: str, session_hours: int = 12, clock=time.time,
+               throttle: LoginThrottle | None = None, log_dir=None, **options) -> FastAPI:
+    """`clock` (epoch seconds) times sessions; `throttle` guards logins; `log_dir` turns on the rotating file log."""
+    if log_dir is not None:
+        logging_setup.setup(log_dir)
     engine = make_engine(database_url)
     init_db(engine)
     factory = make_session_factory(engine)
     app = FastAPI(title="Rinaaz", docs_url=None, redoc_url=None, openapi_url=None)
-    app.add_middleware(SessionMiddleware, secret_key=secret_key, same_site="lax", https_only=False)
-    app.state.engine, app.state.session_factory, app.state.options = engine, factory, options
+    app.add_middleware(SessionMiddleware, secret_key=secret_key, same_site="lax", https_only=False,
+                       max_age=session_hours * 3600)
+    app.state.engine, app.state.session_factory = engine, factory
+    app.state.options = {**options, "session_hours": session_hours}
+    app.state.session_hours, app.state.clock = session_hours, clock
+    app.state.throttle = throttle if throttle is not None else LoginThrottle()
+
+    @app.exception_handler(Exception)
+    async def server_error(request: Request, exc: Exception):
+        log.error("500 %s on %s %s", type(exc).__name__, request.method, request.url.path)   # no message, no body
+        return JSONResponse({"detail": "internal error"}, status_code=500)
 
     api = APIRouter(prefix="/api")
     for module in (auth, reference, customers, jobs, payments, estimates, reports, scrap, dashboard, settings, users,
-                   exports):
+                   exports, audit):
         api.include_router(module.router)
     app.include_router(api)
     return app

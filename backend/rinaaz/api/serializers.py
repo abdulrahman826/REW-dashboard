@@ -59,8 +59,9 @@ def scrap_sale_out(sale: ScrapSale) -> dict:
 def audit_out(row: AuditLog, username: str | None) -> dict:
     """Audit item per docs/API.md: before/after snapshots plus the list of fields that differ."""
     before, after = row.before or {}, row.after or {}
+    created = row.before is None      # a first snapshot lists every field, even those that start out empty
     changes = [{"field": k, "before": before.get(k), "after": after.get(k)}
-               for k in dict.fromkeys([*before, *after]) if before.get(k) != after.get(k)]
+               for k in dict.fromkeys([*before, *after]) if created or before.get(k) != after.get(k)]
     return {"id": row.id, "at": utc(row.at), "user": username, "entity": row.entity, "entity_id": row.entity_id,
             "action": row.action, "before": row.before, "after": row.after, "changes": changes}
 

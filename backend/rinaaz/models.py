@@ -37,6 +37,7 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(200))
     role: Mapped[str] = mapped_column(String(16))  # 'owner' | 'assistant'
     active: Mapped[bool] = mapped_column(default=True)
+    credential_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # bumped to end old sessions
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     __table_args__ = (CheckConstraint("role in ('owner','assistant')", name="ck_user_role"),)
 

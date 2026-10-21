@@ -8,7 +8,11 @@ from rinaaz.security import hash_password, verify_password
 from rinaaz.services import Conflict, NotFound, audit
 
 ROLES = ("owner", "assistant")
-MIN_PASSWORD, MAX_PASSWORD = 8, 128   # the cap keeps a huge request from burning scrypt time
+MIN_PASSWORD, MAX_PASSWORD = 8, 128
+
+
+class WrongPassword(ValueError):
+    """The current password given for a password change was wrong (the API throttles these)."""   # the cap keeps a huge request from burning scrypt time
 
 
 def _check_password(password) -> None:
@@ -51,6 +55,8 @@ def set_active(s: Session, actor: User, user_id: int, active: bool) -> User:
         if user.role == "owner" and not others:
             raise ValueError("cannot deactivate the last active owner")
     user.active = active
+    if not active:
+        user.credential_version += 1      # a reactivated user must log in again; old cookies stay dead
     audit(s, actor, "user", user.id, "activate" if active else "deactivate",
           before={"active": not active}, after={"active": active})
     return user
@@ -60,13 +66,15 @@ def set_password(s: Session, actor: User, user_id: int, new: str) -> User:
     user = get(s, user_id)
     _check_password(new)
     user.password_hash = hash_password(new)
+    user.credential_version += 1          # every session of this user ends
     audit(s, actor, "user", user.id, "set_password")
     return user
 
 
 def change_own_password(s: Session, user: User, current: str, new: str) -> None:
     if not verify_password(current, user.password_hash):
-        raise ValueError("current password is wrong")
+        raise WrongPassword("current password is wrong")
     _check_password(new)
     user.password_hash = hash_password(new)
+    user.credential_version += 1          # other sessions end; the caller refreshes this one
     audit(s, user, "user", user.id, "change_password")
