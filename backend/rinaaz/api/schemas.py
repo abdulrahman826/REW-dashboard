@@ -1,0 +1,97 @@
+"""Pydantic request models. Bounds keep absurd input a 422 instead of an arithmetic overflow (500)."""
+from datetime import date
+from decimal import Decimal
+from typing import Annotated
+
+from pydantic import BaseModel, Field
+
+Inches = Annotated[Decimal, Field(gt=0, le=10_000)]
+Mm = Annotated[Decimal, Field(gt=0, le=1_000)]
+Kg = Annotated[Decimal, Field(gt=0, le=1_000_000)]
+Rate = Annotated[Decimal, Field(ge=0, le=1_000_000)]        # per-kg cost/scrap rates (may be 0)
+Price = Annotated[Decimal, Field(gt=0, le=1_000_000)]       # per-kg selling prices (must be > 0)
+Density = Annotated[Decimal, Field(gt=0, le=100)]
+Pieces = Annotated[int, Field(ge=1, le=1_000_000)]
+Rupees = Annotated[int, Field(ge=1, le=100_000_000)]
+
+
+# ---------- request models ----------
+class LoginIn(BaseModel):
+    username: str
+    password: str
+
+
+class OrderCalcIn(BaseModel):
+    width_in: Inches
+    height_in: Inches
+    thickness_mm: Mm
+    pieces: Pieces
+    weight_kg: Kg
+    price_per_kg: Price
+    sheet_cost_per_kg: Rate
+    scrap_per_kg: Rate
+    density: Density | None = None
+
+
+class JobIn(OrderCalcIn):
+    customer_name: str
+    order_date: date | None = None
+    payment_mode_id: int | None = None
+    paid: bool = False
+    estimate_id: int | None = None
+    notes: str | None = None
+
+
+class JobPatch(BaseModel):
+    order_date: date | None = None
+    width_in: Inches | None = None
+    height_in: Inches | None = None
+    thickness_mm: Mm | None = None
+    pieces: Pieces | None = None
+    weight_kg: Kg | None = None
+    price_per_kg: Price | None = None
+    density: Density | None = None
+    sheet_cost_per_kg: Rate | None = None
+    scrap_per_kg: Rate | None = None
+    payment_mode_id: int | None = None
+    notes: str | None = None
+
+
+class ExtraIn(BaseModel):
+    customer_name: str
+    order_date: date | None = None
+    amount_rupees: Rupees
+    payment_mode_id: int | None = None
+    paid: bool = False
+    notes: str | None = None
+
+
+class EstimateIn(BaseModel):
+    customer_name: str | None = None
+    pieces: Pieces
+    side_a_in: Inches
+    side_b_in: Inches
+    thickness_mm: Mm
+    density: Density | None = None
+    sell_per_kg: Price
+    sheet_cost_per_kg: Rate
+    scrap_per_kg: Rate
+    loss_share: Annotated[Decimal, Field(ge=0, lt=1)] = Decimal("0.3")
+
+
+class PaymentIn(BaseModel):
+    customer_id: int
+    amount_rupees: Rupees
+    paid_on: date | None = None
+    mode_id: int | None = None
+    job_id: int | None = None   # omit to settle oldest orders first
+
+
+class DeleteIn(BaseModel):
+    reason: str
+
+
+class CustomerIn(BaseModel):
+    name: str
+    phone: str | None = None
+    place: str | None = None
