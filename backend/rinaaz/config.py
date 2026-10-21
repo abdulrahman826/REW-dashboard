@@ -4,6 +4,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from sqlalchemy.engine import make_url
+
 MIN_SECRET_LENGTH = 32
 
 
@@ -80,3 +82,15 @@ def load_config(environ: Mapping = os.environ) -> Config:
         bind_host=_text(environ, "RINAAZ_HOST") or "127.0.0.1",
         port=_int(environ, "RINAAZ_PORT", 8000, 1, 65535),
     )
+
+
+def sqlite_path(db_url: str) -> Path:
+    """The database file named by a SQLAlchemy sqlite URL: `sqlite:///C:/x/y.db`, `sqlite:////abs/y.db`, `sqlite:///rel.db`."""
+    message = "RINAAZ_DB must be a sqlite URL that names a database file"
+    try:
+        url = make_url(db_url)
+        if url.get_backend_name() != "sqlite" or not url.database or url.database == ":memory:":
+            raise ValueError
+    except Exception:
+        raise ConfigError(message) from None
+    return Path(url.database)

@@ -1,6 +1,6 @@
 # Rinaaz backend
 
-FastAPI + SQLite API for orders, payments, dues, estimates and reports. This is the backend only; the frontend and deployment (Windows service, backups) are later plans.
+FastAPI + SQLite API for orders, payments, dues, estimates and reports. This is the backend only; the frontend and deployment (Windows service, scheduling) are later plans.
 
 ## Install
 
@@ -50,6 +50,25 @@ python -m uvicorn rinaaz.main:app --host 127.0.0.1 --port 8000
 `RINAAZ_SECRET` and `RINAAZ_DB` must be set again in every new terminal. Changing the secret only signs everyone out.
 
 `--host 127.0.0.1` keeps the server reachable from this PC only. `--host 0.0.0.0` exposes it to the whole local network; use it only deliberately.
+
+## Backups and restore
+
+Needs the same environment as the server (`RINAAZ_DB`, `RINAAZ_SECRET`) plus `RINAAZ_BACKUP_DIR` (default `%LOCALAPPDATA%ew-dashboardackups`) and optionally `RINAAZ_BACKUP_COPY_DIR` (a second folder, e.g. a USB drive). Safe to run while the server is running.
+
+```bash
+python -m rinaaz.cli backup                 # verified copy now (and into the second folder, if set)
+python -m rinaaz.cli list-backups
+python -m rinaaz.cli verify-backup rinaaz-20261021-020000.db
+python -m rinaaz.cli prune                  # keeps the newest backup, 30 daily and 12 monthly
+```
+
+Restore is **offline only**: stop the server first, then
+
+```bash
+python -m rinaaz.cli restore rinaaz-20261021-020000.db --yes
+```
+
+It refuses a backup that fails verification or has another schema version, and refuses while anything has the database open. The current database is first saved as `pre-restore-<time>.db` in the backup folder (restore that name to undo). Exit codes: 0 ok, 1 failure, 2 usage error or refusal.
 
 ## Roles
 

@@ -38,7 +38,7 @@ def build_app(tmp_path, **options):
 
 @pytest.fixture()
 def api_app(tmp_path):
-    return build_app(tmp_path)
+    return build_app(tmp_path, backup_dir=tmp_path / "backups")
 
 
 class FakeClock:

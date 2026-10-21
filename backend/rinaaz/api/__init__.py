@@ -8,8 +8,9 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.sessions import SessionMiddleware
 
 from rinaaz import logging_setup
-from rinaaz.api import (audit, auth, customers, dashboard, estimates, exports, jobs, payments, reference, reports,
+from rinaaz.api import (audit, auth, backups, customers, dashboard, estimates, exports, jobs, payments, reference, reports,
                         scrap, settings, users)
+from rinaaz.config import ConfigError, sqlite_path
 from rinaaz.db import init_db, make_engine, make_session_factory
 from rinaaz.throttle import LoginThrottle
 
@@ -28,7 +29,11 @@ def create_app(database_url: str, secret_key: str, session_hours: int = 12, cloc
     app.add_middleware(SessionMiddleware, secret_key=secret_key, same_site="lax", https_only=False,
                        max_age=session_hours * 3600)
     app.state.engine, app.state.session_factory = engine, factory
-    app.state.options = {**options, "session_hours": session_hours}
+    try:
+        db_path = sqlite_path(database_url)
+    except ConfigError:         # e.g. an in-memory database: nothing to back up
+        db_path = None
+    app.state.options = {"db_path": db_path, **options, "session_hours": session_hours}
     app.state.session_hours, app.state.clock = session_hours, clock
     app.state.throttle = throttle if throttle is not None else LoginThrottle()
 
@@ -39,7 +44,7 @@ def create_app(database_url: str, secret_key: str, session_hours: int = 12, cloc
 
     api = APIRouter(prefix="/api")
     for module in (auth, reference, customers, jobs, payments, estimates, reports, scrap, dashboard, settings, users,
-                   exports, audit):
+                   exports, audit, backups):
         api.include_router(module.router)
     app.include_router(api)
     return app

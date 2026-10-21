@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from rinaaz.config import Config, ConfigError, load_config
+from rinaaz.config import Config, ConfigError, load_config, sqlite_path
 
 GOOD = {"RINAAZ_DB": "sqlite:///x.db", "RINAAZ_SECRET": "s" * 32, "LOCALAPPDATA": r"C:\Users\Test\AppData\Local"}
 
@@ -73,3 +73,19 @@ def test_default_environ_is_os_environ(monkeypatch):
     for k, v in GOOD.items():
         monkeypatch.setenv(k, v)
     assert load_config().db_url == "sqlite:///x.db"
+
+
+@pytest.mark.parametrize("url, expected", [
+    ("sqlite:///C:/Users/Test/AppData/Local/rew-dashboard/rinaaz.db", Path("C:/Users/Test/AppData/Local/rew-dashboard/rinaaz.db")),
+    ("sqlite:////var/lib/rinaaz/x.db", Path("/var/lib/rinaaz/x.db")),
+    ("sqlite:///relative/x.db", Path("relative/x.db")),
+    ("sqlite:///C:/with space/x.db?timeout=5", Path("C:/with space/x.db")),
+])
+def test_sqlite_path(url, expected):
+    assert sqlite_path(url) == expected
+
+
+@pytest.mark.parametrize("url", ["sqlite://", "sqlite:///:memory:", "sqlite:///", "postgresql://u:p@h/db", "nonsense", ""])
+def test_sqlite_path_rejects_non_file_databases(url):
+    with pytest.raises(ConfigError, match="file"):
+        sqlite_path(url)

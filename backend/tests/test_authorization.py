@@ -25,7 +25,8 @@ OWNER_ONLY_ROUTES = {("POST", "/api/payments/{payment_id}/void"), ("POST", "/api
                      ("POST", "/api/scrap-sales/{scrap_id}/void"), ("GET", "/api/export/orders.xlsx"),
                      ("GET", "/api/export/dues.xlsx"), ("GET", "/api/export/payments.xlsx"),
                      ("GET", "/api/export/report.xlsx"), ("GET", "/api/export/customer/{customer_id}.xlsx"),
-                     ("GET", "/api/audit")}
+                     ("GET", "/api/audit"), ("GET", "/api/backups"), ("POST", "/api/backups"),
+                     ("GET", "/api/backups/{backup_name}/download")}
 SCRAP = {"sold_on": "2026-10-21", "weight_kg": 1.5, "amount_rupees": 90, "buyer": "Test Buyer"}
 PASSWORDS = {"owner": "ownerpass1", "assistant": "asstpass12"}
 
@@ -63,7 +64,8 @@ def ids(api_owner):
     asst = next(u for u in api_owner.get("/api/users").json() if u["username"] == "asst")
     merge = api_owner.post("/api/customers", json={"name": "Test Customer M"}).json()
     scrap = api_owner.post("/api/scrap-sales", json=SCRAP).json()
-    return dict(scrap_id=scrap["id"], merge_id=merge["id"], job_id=job["id"], doomed_id=doomed["id"], customer_id=job["customer_id"], estimate_id=est["id"],
+    backup_name = api_owner.post("/api/backups").json()["name"]
+    return dict(backup_name=backup_name, scrap_id=scrap["id"], merge_id=merge["id"], job_id=job["id"], doomed_id=doomed["id"], customer_id=job["customer_id"], estimate_id=est["id"],
                 thickness_id=thickness["id"], mode_id=1, user_id=asst["id"], payment_id=payment["payments"][0]["id"])
 
 
@@ -113,6 +115,9 @@ def routes(ids, role="owner"):
         ("GET", "/api/reports/daily", {"params": {"date": "2026-10-21"}}),
         ("GET", "/api/dashboard", {}),
         ("GET", "/api/audit", {}),
+        ("GET", "/api/backups", {}),
+        ("GET", "/api/backups/{backup_name}/download", {}),
+        ("POST", "/api/backups", {}),      # after the download: a new backup prunes older ones of the same day
         ("GET", "/api/export/orders.xlsx", {}),
         ("GET", "/api/export/dues.xlsx", {}),
         ("GET", "/api/export/payments.xlsx", {}),
@@ -130,7 +135,7 @@ def routes(ids, role="owner"):
         cid = ids["merge_id"] if template.endswith("/merge") else c      # the merge route merges M into the main customer
         out.append((method, template, template.format(
             job_id=job_id, estimate_id=e, thickness_id=ids["thickness_id"], mode_id=ids["mode_id"], user_id=ids["user_id"],
-            payment_id=ids["payment_id"], customer_id=cid, scrap_id=ids["scrap_id"]), kw))
+            payment_id=ids["payment_id"], customer_id=cid, scrap_id=ids["scrap_id"], backup_name=ids["backup_name"]), kw))
     return out
 
 
