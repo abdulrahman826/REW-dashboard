@@ -59,6 +59,17 @@ def get_or_create_customer(s: Session, user: User, name: str) -> Customer:
     return c
 
 
+def save_customer(s: Session, user: User, *, name: str, phone: str | None = None, place: str | None = None) -> Customer:
+    """Create the customer if missing, else update phone/place when given; audited only if something changed."""
+    c = get_or_create_customer(s, user, name)
+    before = {"phone": c.phone, "place": c.place}
+    after = {"phone": phone or c.phone, "place": place or c.place}
+    if after != before:
+        c.phone, c.place = after["phone"], after["place"]
+        audit(s, user, "customer", c.id, "update", before=before, after=after)
+    return c
+
+
 def _next_order_no(s: Session) -> int:
     # Soft-deleted rows stay in the table, so numbers are never reused. Unique constraint guards races.
     return (s.scalar(select(func.max(Job.order_no))) or 0) + 1

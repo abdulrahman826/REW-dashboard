@@ -17,7 +17,8 @@ def _jobs(s: Session, start: date, end: date) -> list[Job]:
 
 def summary(s: Session, start: date, end: date) -> dict:
     jobs = _jobs(s, start, end)
-    paid_amount = sum(j.amount_paise for j in jobs if paid_paise(s, j.id) >= j.amount_paise)
+    paid_each = [min(paid_paise(s, j.id), j.amount_paise) for j in jobs]   # partial payments count; overpay does not
+    paid_amount = sum(paid_each)
     income = sum(j.amount_paise for j in jobs)
     zero = Decimal(0)
     return {

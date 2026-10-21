@@ -73,12 +73,14 @@ def test_job_lifecycle_and_assistant_cannot_see_profit(owner, asst):
     a = asst.get(f"/api/jobs/{jid}").json()
     assert "profit" not in a and "sheet_cost" not in a and "scrap_value" not in a and a["amount_rupees"] == 1450
     assert "profit" not in asst.get("/api/jobs").json()[0]
-    assert asst.post("/api/calc/order", json={k: v for k, v in JOB.items() if k not in ("customer_name", "order_date")}
-                     ).json().keys().isdisjoint({"profit", "margin", "sheet_cost", "scrap_value"})
+    r = asst.post("/api/calc/order", json={k: v for k, v in JOB.items()
+                                           if k not in ("customer_name", "order_date", "density")})
+    assert r.status_code == 200 and r.json().keys().isdisjoint({"profit", "margin", "sheet_cost", "scrap_value"})
 
 
 def test_assistant_can_create_but_not_delete_or_report(owner, asst):
-    jid = asst.post("/api/jobs", json=JOB).json()["id"]
+    assert asst.post("/api/jobs", json=JOB).status_code == 403   # assistants cannot set density
+    jid = asst.post("/api/jobs", json={k: v for k, v in JOB.items() if k != "density"}).json()["id"]
     assert asst.post(f"/api/jobs/{jid}/delete", json={"reason": "x"}).status_code == 403
     assert asst.get("/api/reports/summary", params={"start": "2026-10-01", "end": "2026-11-01"}).status_code == 403
     assert asst.patch(f"/api/jobs/{jid}", json={"density": 7.9}).status_code == 403

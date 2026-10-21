@@ -1,10 +1,10 @@
 """HTTP API. Thin: parse input, check role, call services/calc/reports, shape output.
 Assistants never receive profit, cost or scrap-value fields."""
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -15,7 +15,15 @@ from rinaaz.db import init_db, make_engine, make_session_factory
 from rinaaz.models import Customer, Estimate, Job, Material, PaymentMode, ThicknessOption, User
 from rinaaz.security import verify_password
 
-Num = Decimal  # pydantic v2 reads JSON numbers or strings into Decimal exactly
+# pydantic v2 reads JSON numbers or strings into Decimal exactly. Bounds keep absurd input a 422 instead of an arithmetic overflow (500).
+Inches = Annotated[Decimal, Field(gt=0, le=10_000)]
+Mm = Annotated[Decimal, Field(gt=0, le=1_000)]
+Kg = Annotated[Decimal, Field(gt=0, le=1_000_000)]
+Rate = Annotated[Decimal, Field(ge=0, le=1_000_000)]        # per-kg cost/scrap rates (may be 0)
+Price = Annotated[Decimal, Field(gt=0, le=1_000_000)]       # per-kg selling prices (must be > 0)
+Density = Annotated[Decimal, Field(gt=0, le=100)]
+Pieces = Annotated[int, Field(ge=1, le=1_000_000)]
+Rupees = Annotated[int, Field(ge=1, le=100_000_000)]
 
 
 # ---------- request models ----------
@@ -25,15 +33,15 @@ class LoginIn(BaseModel):
 
 
 class OrderCalcIn(BaseModel):
-    width_in: Num
-    height_in: Num
-    thickness_mm: Num
-    pieces: int
-    weight_kg: Num
-    price_per_kg: Num
-    sheet_cost_per_kg: Num
-    scrap_per_kg: Num
-    density: Num | None = None
+    width_in: Inches
+    height_in: Inches
+    thickness_mm: Mm
+    pieces: Pieces
+    weight_kg: Kg
+    price_per_kg: Price
+    sheet_cost_per_kg: Rate
+    scrap_per_kg: Rate
+    density: Density | None = None
 
 
 class JobIn(OrderCalcIn):
@@ -47,15 +55,15 @@ class JobIn(OrderCalcIn):
 
 class JobPatch(BaseModel):
     order_date: date | None = None
-    width_in: Num | None = None
-    height_in: Num | None = None
-    thickness_mm: Num | None = None
-    pieces: int | None = None
-    weight_kg: Num | None = None
-    price_per_kg: Num | None = None
-    density: Num | None = None
-    sheet_cost_per_kg: Num | None = None
-    scrap_per_kg: Num | None = None
+    width_in: Inches | None = None
+    height_in: Inches | None = None
+    thickness_mm: Mm | None = None
+    pieces: Pieces | None = None
+    weight_kg: Kg | None = None
+    price_per_kg: Price | None = None
+    density: Density | None = None
+    sheet_cost_per_kg: Rate | None = None
+    scrap_per_kg: Rate | None = None
     payment_mode_id: int | None = None
     notes: str | None = None
 
@@ -63,7 +71,7 @@ class JobPatch(BaseModel):
 class ExtraIn(BaseModel):
     customer_name: str
     order_date: date | None = None
-    amount_rupees: int = Field(gt=0)
+    amount_rupees: Rupees
     payment_mode_id: int | None = None
     paid: bool = False
     notes: str | None = None
@@ -71,20 +79,20 @@ class ExtraIn(BaseModel):
 
 class EstimateIn(BaseModel):
     customer_name: str | None = None
-    pieces: int
-    side_a_in: Num
-    side_b_in: Num
-    thickness_mm: Num
-    density: Num | None = None
-    sell_per_kg: Num
-    sheet_cost_per_kg: Num
-    scrap_per_kg: Num
-    loss_share: Num = Decimal("0.3")
+    pieces: Pieces
+    side_a_in: Inches
+    side_b_in: Inches
+    thickness_mm: Mm
+    density: Density | None = None
+    sell_per_kg: Price
+    sheet_cost_per_kg: Rate
+    scrap_per_kg: Rate
+    loss_share: Annotated[Decimal, Field(ge=0, lt=1)] = Decimal("0.3")
 
 
 class PaymentIn(BaseModel):
     customer_id: int
-    amount_rupees: int = Field(gt=0)
+    amount_rupees: Rupees
     paid_on: date | None = None
     mode_id: int | None = None
     job_id: int | None = None   # omit to settle oldest orders first
@@ -118,7 +126,8 @@ def create_app(database_url: str, secret_key: str) -> FastAPI:
                 s.rollback()
                 raise
 
-    DB = Annotated[Session, Depends(db)]
+    # scope="function": commit (and any commit error) happens before the response is sent.
+    DB = Annotated[Session, Depends(db, scope="function")]
 
     def current_user(request: Request, s: DB) -> User:
         uid = request.session.get("uid")
@@ -143,6 +152,12 @@ def create_app(database_url: str, secret_key: str) -> FastAPI:
             raise HTTPException(404, str(e))
         except ValueError as e:
             raise HTTPException(422, str(e))
+        except (InvalidOperation, OverflowError):
+            raise HTTPException(422, "number out of range")
+
+    def assistant_no_density(user: User, body) -> None:
+        if user.role != "owner" and body.density is not None:
+            raise HTTPException(403, "owner only")
 
     def job_out(s: Session, job: Job, user: User) -> dict:
         out = {
@@ -200,6 +215,7 @@ def create_app(database_url: str, secret_key: str) -> FastAPI:
     # ----- live calculation previews (no writes) -----
     @api.post("/calc/order")
     def calc_order(body: OrderCalcIn, user: Me, s: DB):
+        assistant_no_density(user, body)
         f = guarded(lambda: calc.order_figures(
             body.width_in, body.height_in, body.thickness_mm, body.pieces, body.weight_kg, body.price_per_kg,
             body.density or svc.default_density(s), body.sheet_cost_per_kg, body.scrap_per_kg))
@@ -211,6 +227,7 @@ def create_app(database_url: str, secret_key: str) -> FastAPI:
 
     @api.post("/calc/estimate")
     def calc_estimate(body: EstimateIn, user: Me, s: DB):
+        assistant_no_density(user, body)
         f = guarded(lambda: calc.estimate_figures(
             body.pieces, body.side_a_in, body.side_b_in, body.thickness_mm, body.density or svc.default_density(s),
             body.sell_per_kg, body.sheet_cost_per_kg, body.scrap_per_kg, body.loss_share))
@@ -226,13 +243,13 @@ def create_app(database_url: str, secret_key: str) -> FastAPI:
 
     @api.post("/customers")
     def add_customer(body: CustomerIn, user: Me, s: DB):
-        c = guarded(lambda: svc.get_or_create_customer(s, user, body.name))
-        c.phone, c.place = body.phone or c.phone, body.place or c.place
+        c = guarded(lambda: svc.save_customer(s, user, name=body.name, phone=body.phone, place=body.place))
         return {"id": c.id, "name": c.name}
 
     # ----- jobs -----
     @api.post("/jobs", status_code=201)
     def create_job(body: JobIn, user: Me, s: DB):
+        assistant_no_density(user, body)
         data = body.model_dump(exclude={"order_date"})
         job = guarded(lambda: svc.create_job(s, user, order_date=body.order_date or date.today(), **data))
         return job_out(s, job, user)
@@ -245,7 +262,7 @@ def create_app(database_url: str, secret_key: str) -> FastAPI:
 
     @api.get("/jobs")
     def list_jobs(user: Me, s: DB, start: date | None = None, end: date | None = None, customer_id: int | None = None,
-                  status: str | None = None, limit: int = 200):
+                  status: str | None = None, limit: Annotated[int, Query(ge=1, le=1000)] = 200):
         stmt = select(Job).where(Job.deleted_at.is_(None)).order_by(Job.order_date.desc(), Job.order_no.desc())
         if start:
             stmt = stmt.where(Job.order_date >= start)
@@ -294,6 +311,7 @@ def create_app(database_url: str, secret_key: str) -> FastAPI:
     # ----- estimates -----
     @api.post("/estimates", status_code=201)
     def save_estimate(body: EstimateIn, user: Me, s: DB):
+        assistant_no_density(user, body)
         data = body.model_dump(exclude={"customer_name"})
         data["density"] = body.density or svc.default_density(s)
         e = guarded(lambda: svc.save_estimate(s, user, customer_name=body.customer_name, **data))
@@ -314,11 +332,11 @@ def create_app(database_url: str, secret_key: str) -> FastAPI:
         return reports.summary(s, start, end)
 
     @api.get("/reports/weekly")
-    def report_weekly(user: Owner, s: DB, start: date, weeks: int = 12):
+    def report_weekly(user: Owner, s: DB, start: date, weeks: Annotated[int, Query(ge=1, le=520)] = 12):
         return reports.weekly_profit(s, start, weeks)
 
     @api.get("/reports/monthly")
-    def report_monthly(user: Owner, s: DB, year: int):
+    def report_monthly(user: Owner, s: DB, year: Annotated[int, Query(ge=2000, le=2100)]):
         return reports.monthly_income(s, year)
 
     app.include_router(api)

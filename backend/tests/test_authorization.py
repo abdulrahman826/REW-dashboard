@@ -16,6 +16,11 @@ OWNER_ONLY_ROUTES = {("GET", "/api/reports/summary"), ("GET", "/api/reports/week
                      ("GET", "/api/reports/monthly"), ("POST", "/api/jobs/{job_id}/delete")}
 
 
+def no_density(body):
+    """Assistants may not send density (owner only), so their requests omit it."""
+    return {k: v for k, v in body.items() if k != "density"}
+
+
 def leaked_keys(node) -> set:
     """Every forbidden key found anywhere in a JSON value (dicts and lists, any depth)."""
     if isinstance(node, dict):
@@ -93,7 +98,7 @@ def test_anonymous_gets_401_on_every_route_but_login(api_app, ids):
 def test_assistant_matrix(api_asst, api_owner, ids):
     bad, ok = [], 0
     for method, tpl, path, kw in routes(ids):
-        r = api_asst.request(method, path, **kw)
+        r = api_asst.request(method, path, **({**kw, "json": no_density(kw["json"])} if "json" in kw else kw))
         if (method, tpl) in OWNER_ONLY_ROUTES:
             if r.status_code != 403:
                 bad.append((method, path, r.status_code))
@@ -137,11 +142,12 @@ def test_assistant_responses_never_leak_costs(api_asst, ids):
     """Brief list: jobs list/get/post/patch/extra, calc order/estimate, estimate post/get, dues, customers."""
     j, e = ids["job_id"], ids["estimate_id"]
     calls = [
-        api_asst.get("/api/jobs"), api_asst.get(f"/api/jobs/{j}"), api_asst.post("/api/jobs", json=JOB),
+        api_asst.get("/api/jobs"), api_asst.get(f"/api/jobs/{j}"), api_asst.post("/api/jobs", json=no_density(JOB)),
         api_asst.patch(f"/api/jobs/{j}", json={"weight_kg": 9.5}),
         api_asst.post("/api/jobs/extra", json={"customer_name": "Test Customer A", "amount_rupees": 300}),
-        api_asst.post("/api/calc/order", json=ORDER), api_asst.post("/api/calc/estimate", json=EST),
-        api_asst.post("/api/estimates", json=EST), api_asst.get(f"/api/estimates/{e}"),
+        api_asst.post("/api/calc/order", json=no_density(ORDER)),
+        api_asst.post("/api/calc/estimate", json=no_density(EST)),
+        api_asst.post("/api/estimates", json=no_density(EST)), api_asst.get(f"/api/estimates/{e}"),
         api_asst.get("/api/dues"), api_asst.get("/api/customers"),
     ]
     for r in calls:
@@ -150,7 +156,7 @@ def test_assistant_responses_never_leak_costs(api_asst, ids):
 
 
 def test_assistant_estimate_masking_keeps_non_cost_fields(api_asst, ids):
-    r = api_asst.post("/api/calc/estimate", json=EST).json()
+    r = api_asst.post("/api/calc/estimate", json=no_density(EST)).json()
     assert {"total_weight_kg", "usable_weight_kg", "loss_weight_kg", "sell_value"} <= r.keys()
     saved = api_asst.get(f"/api/estimates/{ids['estimate_id']}").json()
     assert saved["inputs"]["sell_per_kg"] and saved["results"]["sell_value"]

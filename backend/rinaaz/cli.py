@@ -26,8 +26,10 @@ def main() -> None:
     c = sub.add_parser("create-user")
     c.add_argument("username")
     c.add_argument("role", choices=["owner", "assistant"])
-    c.add_argument("--db", default=os.environ.get("RINAAZ_DB", "sqlite:///rinaaz.db"))
+    c.add_argument("--db", default=os.environ.get("RINAAZ_DB"))
     args = p.parse_args()
+    if not args.db:
+        raise SystemExit("Set RINAAZ_DB (or pass --db) to a sqlite URL outside the OneDrive folder; see backend/README.md")
     create_user(args.db, args.username, args.role, getpass.getpass("Password: "))
     print("created", args.username)
 

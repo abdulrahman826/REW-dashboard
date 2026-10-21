@@ -8,7 +8,7 @@ Create the virtual environment **outside** the OneDrive folder, then install:
 
 ```bash
 python -m venv ~/.venvs/rew-dashboard
-~/.venvs/rew-dashboard/Scripts/activate        # PowerShell: ~\.venvs\rew-dashboard\Scripts\Activate.ps1
+source ~/.venvs/rew-dashboard/Scripts/activate        # PowerShell: ~\.venvs\rew-dashboard\Scripts\Activate.ps1
 cd backend
 pip install -r requirements.txt
 ```
