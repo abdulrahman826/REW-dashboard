@@ -72,7 +72,7 @@ def _fold(s: Session, periods: list[tuple[date, date]]) -> list[dict]:
         else:
             value = j.scrap_value or ZERO
             a["margin"] += j.profit - value                                  # the stored profit includes est. scrap
-            a["est_value"] += value
+            a["est_value"] += max(value, ZERO)                               # measured over sheet weight: no unsold scrap
             a["est_kg"] += max(j.waste_kg or ZERO, ZERO)
     for day, paise in s.execute(select(Payment.paid_on, func.sum(Payment.amount_paise))
                                 .where(LIVE, Payment.paid_on >= first, Payment.paid_on < last)

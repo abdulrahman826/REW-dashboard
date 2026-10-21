@@ -1,9 +1,11 @@
-"""uvicorn rinaaz.main:app --host 127.0.0.1 --port 8000  (set RINAAZ_DB and RINAAZ_SECRET in the environment)"""
-import os
+"""uvicorn rinaaz.main:app --host 127.0.0.1 --port 8000
+Settings come from the environment (RINAAZ_DB and RINAAZ_SECRET are required; see backend/README.md)."""
+import sys
 
-from rinaaz.api import create_app
+from rinaaz.api import create_app_from_config
+from rinaaz.config import ConfigError, load_config
 
-if "RINAAZ_DB" not in os.environ:
-    raise RuntimeError("Set RINAAZ_DB to a sqlite URL outside the OneDrive folder (see backend/README.md)")
-app = create_app(os.environ["RINAAZ_DB"],
-                 os.environ["RINAAZ_SECRET"])  # required: a long random string, never committed
+try:
+    app = create_app_from_config(load_config())
+except ConfigError as e:
+    sys.exit(f"rinaaz: {e}")        # one line on stderr, exit code 1, no traceback

@@ -9,7 +9,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from rinaaz import logging_setup
 from rinaaz.api import (audit, auth, backups, customers, dashboard, estimates, exports, jobs, payments, reference, reports,
-                        scrap, settings, users)
+                        scrap, settings, static, users)
 from rinaaz.config import ConfigError, sqlite_path
 from rinaaz.db import init_db, make_engine, make_session_factory
 from rinaaz.throttle import LoginThrottle
@@ -40,11 +40,19 @@ def create_app(database_url: str, secret_key: str, session_hours: int = 12, cloc
     @app.exception_handler(Exception)
     async def server_error(request: Request, exc: Exception):
         log.error("500 %s on %s %s", type(exc).__name__, request.method, request.url.path)   # no message, no body
-        return JSONResponse({"detail": "internal error"}, status_code=500)
+        return static.add_headers(JSONResponse({"detail": "internal error"}, status_code=500), request.url.path)
 
     api = APIRouter(prefix="/api")
     for module in (auth, reference, customers, jobs, payments, estimates, reports, scrap, dashboard, settings, users,
                    exports, audit, backups):
         api.include_router(module.router)
     app.include_router(api)
+    static.install(app, options.get("frontend_dist"))
     return app
+
+
+def create_app_from_config(cfg) -> FastAPI:
+    """Production wiring: `cfg` is a rinaaz.config.Config. Raises ConfigError for a non-sqlite RINAAZ_DB."""
+    return create_app(cfg.db_url, cfg.secret, session_hours=cfg.session_hours, log_dir=cfg.log_dir,
+                      db_path=sqlite_path(cfg.db_url), backup_dir=cfg.backup_dir, backup_copy_dir=cfg.backup_copy_dir,
+                      frontend_dist=cfg.frontend_dist)

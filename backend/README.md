@@ -49,11 +49,14 @@ python -m uvicorn rinaaz.main:app --host 127.0.0.1 --port 8000
 
 `RINAAZ_SECRET` and `RINAAZ_DB` must be set again in every new terminal. Changing the secret only signs everyone out.
 
+Optional: set `RINAAZ_FRONTEND_DIST` to the built `frontend/dist` folder to serve the web app from the same server (without it, `/` shows a "Frontend not built" page and the API still works). A missing `RINAAZ_DB` or `RINAAZ_SECRET` stops the server with a one-line message naming the variable.
+
 `--host 127.0.0.1` keeps the server reachable from this PC only. `--host 0.0.0.0` exposes it to the whole local network; use it only deliberately.
 
 ## Backups and restore
 
-Needs the same environment as the server (`RINAAZ_DB`, `RINAAZ_SECRET`) plus `RINAAZ_BACKUP_DIR` (default `%LOCALAPPDATA%ew-dashboardackups`) and optionally `RINAAZ_BACKUP_COPY_DIR` (a second folder, e.g. a USB drive). Safe to run while the server is running.
+Needs the same environment as the server (`RINAAZ_DB`, `RINAAZ_SECRET`) plus `RINAAZ_BACKUP_DIR` (default `%LOCALAPPDATA%
+ew-dashboardackups`) and optionally `RINAAZ_BACKUP_COPY_DIR` (a second folder, e.g. a USB drive). Safe to run while the server is running.
 
 ```bash
 python -m rinaaz.cli backup                 # verified copy now (and into the second folder, if set)

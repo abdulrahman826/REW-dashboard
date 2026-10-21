@@ -138,5 +138,5 @@ def test_main_requires_db(monkeypatch):
     monkeypatch.delenv("RINAAZ_DB", raising=False)
     monkeypatch.setenv("RINAAZ_SECRET", "x" * 32)
     monkeypatch.delitem(sys.modules, "rinaaz.main", raising=False)
-    with pytest.raises(RuntimeError, match="RINAAZ_DB"):
+    with pytest.raises(SystemExit, match="RINAAZ_DB"):          # one-line message, no traceback (Task 12)
         importlib.import_module("rinaaz.main")

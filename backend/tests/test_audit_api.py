@@ -1,6 +1,6 @@
 """Audit viewer (GET /audit, owner only) and the guarantee that no audit row carries password material."""
 import json
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -32,6 +32,12 @@ def seed(app):
             s.add(AuditLog(at=at, user_id=uid, entity=entity, entity_id=eid, action=action, before=before, after=after))
         s.commit()
         return owner, asst
+
+
+@pytest.fixture(autouse=True)
+def utc_server(monkeypatch):
+    """start/end are server-local dates (D: audit local days); the fixed-clock seed below assumes a UTC server."""
+    monkeypatch.setattr("rinaaz.audit_view._local_tz", lambda: timezone.utc)
 
 
 @pytest.fixture()
@@ -166,3 +172,43 @@ def test_audit_rows_never_contain_password_material(api_app, api_owner):
         assert "password" not in low and "hash" not in low and "scrypt" not in low
         for secret in ("helperpass1", "resetpass99", "newownerpass2", "ownerpass1"):
             assert secret not in blob
+
+
+def add_row(app, at):
+    with app.state.session_factory() as s:
+        row = AuditLog(at=at, user_id=None, entity="job", entity_id=99, action="create", before=None, after={"x": 1})
+        s.add(row)
+        s.commit()
+        return row.id
+
+
+@pytest.mark.parametrize("offset_hours,minutes", [(5, 30), (-5, 0)])
+def test_start_end_are_server_local_days(api_app, api_owner, monkeypatch, offset_hours, minutes):
+    tz = timezone(timedelta(hours=offset_hours, minutes=minutes if offset_hours > 0 else 0))
+    monkeypatch.setattr("rinaaz.audit_view._local_tz", lambda: tz)
+    # 2026-10-01 20:00 UTC is 01:30 on Oct 2 at +05:30, but 15:00 on Oct 1 at -05:00
+    row = add_row(api_app, datetime(2026, 10, 1, 20, 0))
+    local = (datetime(2026, 10, 1, 20, 0, tzinfo=timezone.utc).astimezone(tz)).date().isoformat()
+    other = "2026-10-01" if local == "2026-10-02" else "2026-10-02"
+    assert local == ("2026-10-02" if offset_hours > 0 else "2026-10-01")
+    hit = api_owner.get("/api/audit", params={"start": local, "end": (datetime.fromisoformat(local) + timedelta(days=1)).date().isoformat()})
+    assert ids(hit) == [row]
+    miss = api_owner.get("/api/audit", params={"start": other, "end": (datetime.fromisoformat(other) + timedelta(days=1)).date().isoformat()})
+    assert ids(miss) == []
+
+
+def test_local_day_start_is_inclusive_and_end_exclusive_in_local_time(api_app, api_owner, monkeypatch):
+    monkeypatch.setattr("rinaaz.audit_view._local_tz", lambda: timezone(timedelta(hours=5, minutes=30)))
+    before = add_row(api_app, datetime(2026, 10, 1, 18, 29, 59))     # 23:59:59 on Oct 1 local
+    first = add_row(api_app, datetime(2026, 10, 1, 18, 30, 0))       # 00:00:00 on Oct 2 local
+    last = add_row(api_app, datetime(2026, 10, 2, 18, 29, 59))       # 23:59:59 on Oct 2 local
+    after = add_row(api_app, datetime(2026, 10, 2, 18, 30, 0))       # 00:00:00 on Oct 3 local
+    got = ids(api_owner.get("/api/audit", params={"start": "2026-10-02", "end": "2026-10-03"}))
+    assert got == [last, first]
+    assert before not in got and after not in got
+
+
+def test_server_local_timezone_is_the_default(monkeypatch):
+    from rinaaz import audit_view
+    monkeypatch.undo()
+    assert audit_view._local_tz().utcoffset(None) == datetime.now().astimezone().utcoffset()

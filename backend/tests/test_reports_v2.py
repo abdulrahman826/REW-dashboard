@@ -174,9 +174,9 @@ def test_scrap_on_hand_is_floored_at_zero_and_ignores_negative_waste(session, us
     s = reports.summary(session, *OCT)
     assert s["scrap_on_hand_kg"] == 0                                                # 1.742944256 - 5 < 0 -> floor
     assert s["est_scrap_weight_kg"] == W10                                           # positive waste only
-    # as specified, the estimated VALUE is the plain sum of scrap_value, so the negative order subtracts:
-    # 57.517160448 + (-0.257055744 x 33 = -8.482839552) = 49.034320896
-    assert s["est_unsold_scrap_value"] == D("49.034320896")
+    # each order's contribution is clamped at 0 (negative waste = no unsold scrap), like the weight above:
+    # 57.517160448 + max(-0.257055744 x 33 = -8.482839552, 0) = 57.517160448
+    assert s["est_unsold_scrap_value"] == D("57.517160448")
     # margin still takes profit - scrap_value on both: 627.99390208 + (1740 - 822.00609792 = 917.99390208)
     assert s["margin"] == D("1545.98780416")
 

@@ -25,7 +25,7 @@ Session lifetime: `RINAAZ_SESSION_HOURS` (default 12), absolute from login; afte
 | `PUT /settings` | owner | partial `{density?, business?:{...}, default_sheet_cost_per_kg?, default_scrap_per_kg?}`; each changed key audited |
 | `POST /settings/thickness` `{mm}` / `DELETE /settings/thickness/{id}` | owner | unique positive mm |
 | `POST /settings/payment-modes` `{name}` / `PATCH /settings/payment-modes/{id}` `{name?,active?}` | owner | never deletes (history keeps the name) |
-| `GET /users` / `POST /users` `{username,password,role:"assistant"}` / `PATCH /users/{id}` `{active?,password?}` | owner | cannot deactivate yourself or the last active owner; passwords >= 8 chars; passwords never returned |
+| `GET /users` -> `[{id,username,role,active,created_at}]` / `POST /users` `{username,password,role:"assistant"}` / `PATCH /users/{id}` `{active?,password?}` | owner | cannot deactivate yourself or the last active owner; passwords >= 8 chars; passwords never returned |
 
 ## Customers
 | Method Path | Role | Notes |
@@ -67,7 +67,7 @@ Session lifetime: `RINAAZ_SESSION_HOURS` (default 12), absolute from login; afte
 | `POST /calc/order` | user | same inputs as `POST /jobs` (rates optional) -> `{sheet_weight_kg, amount_rupees, waste_kg, negative_waste}` (+ owner: `sheet_cost, margin, est_scrap_value, excel_profit`) |
 | `POST /calc/estimate` | user | `{pieces, side_a_in, side_b_in, thickness_mm, sell_per_kg, loss_share=0.3}` plus owner-only `density?, sheet_cost_per_kg?, scrap_per_kg?` -> `{total_weight_kg, usable_weight_kg, loss_weight_kg, sell_value}` (+ owner: `material_cost, margin, est_scrap_value, margin_incl_est_scrap`) |
 | `POST /estimates` | user | same body + `customer_name?, note?` -> `estimate_out` |
-| `GET /estimates?q&limit&offset` | user | `{items:[estimate_out]}` with `converted_order_no` or null |
+| `GET /estimates?q&limit&offset` | user | `{items:[estimate_out], total}` with `converted_order_no` or null |
 | `GET /estimates/{id}` | user | `estimate_out` = `{id, customer_id, customer, created_at, inputs, results, note, converted_order_no}` (assistant: masked) |
 | `GET /estimates/{id}/order-draft` | user | `{customer_name, width_in, height_in, thickness_mm, pieces, price_per_kg, estimate_id, forecast_weight_kg}`; weight must be measured and entered (D-11) |
 
@@ -76,7 +76,7 @@ Session lifetime: `RINAAZ_SESSION_HOURS` (default 12), absolute from login; afte
 
 ## Reports and dashboard
 All report endpoints: owner. Range is `start <= date < end` (end exclusive).
-- `GET /reports/summary?start&end` -> `{orders, billed_paise, collected_paise, outstanding_now_paise, credit_now_paise, paid_on_period_orders_paise, due_on_period_orders_paise, margin (billed orders, excl. scrap), scrap_sold {weight_kg, amount_paise}, est_unsold_scrap_value (not counted), est_scrap_weight_kg, scrap_on_hand_kg, profit (= margin + scrap_sold amount in rupees), sheet_weight_kg}`. Legacy keys `income_paise, paid_paise, due_paise` remain (= billed, paid_on_period_orders, due_on_period_orders).
+- `GET /reports/summary?start&end` -> `{orders, billed_paise, collected_paise, outstanding_now_paise, credit_now_paise, paid_on_period_orders_paise, due_on_period_orders_paise, margin (billed orders, excl. scrap), scrap_sold {weight_kg, amount_paise}, est_unsold_scrap_value (not counted; each order's contribution is clamped at 0, so an order whose measured weight exceeds its sheet weight adds nothing), est_scrap_weight_kg, scrap_on_hand_kg, profit (= margin + scrap_sold amount in rupees), sheet_weight_kg}`. Legacy keys `income_paise, paid_paise, due_paise` remain (= billed, paid_on_period_orders, due_on_period_orders).
 - `GET /reports/series?granularity=day|week|month&start&end` -> `[{period_start, period_end, orders, billed_paise, collected_paise, margin, scrap_sold_paise, profit}]` (zero-filled, no gaps). `week` = 7-day buckets counted from `start`; `month` = calendar months, the first bucket being the month containing `start`. The first and last bucket are clipped to `[start, end)`, so the rows always add up to `/reports/summary` for the same range. 422 when `end <= start`, an unknown granularity, or more than 2000 periods.
 - `GET /reports/daily?date` -> `{date, summary, orders:[job_out], payments:[payment_out], scrap_sales:[scrap_sale_out]}`: live orders by `order_date`, non-voided payments by `paid_on`, non-voided scrap sales by `sold_on`; `summary` is the summary of that one day.
 - `GET /reports/weekly?start&weeks` and `GET /reports/monthly?year` keep their v1 shape (`profit`, `income_paise`).
@@ -86,10 +86,15 @@ All report endpoints: owner. Range is `start <= date < end` (end exclusive).
 `GET /export/orders.xlsx` (same filters as `/jobs`, no paging), `/export/dues.xlsx`, `/export/payments.xlsx` (filters as `/payments`), `/export/report.xlsx?start&end&granularity`, `/export/customer/{id}.xlsx` (statement). Header row, real numeric cells (not text), rupee columns in rupees with 2 decimals, a totals row where meaningful. Financial columns are owner-only; assistants get 403 on every export. Filenames are `<name>-YYYYMMDD.xlsx` (ASCII; statements `statement-<customer>-YYYYMMDD.xlsx`). `/export/payments.xlsx` hides voided payments unless `include_voided=true` (then they are marked in a Voided column and left out of the total). The statement has no cost/margin/scrap columns. User-typed text is always stored as text, never as a formula.
 
 ## Audit (owner)
-`GET /audit?entity&entity_id&user_id&action&start&end&limit&offset` -> `{items:[{id,at,user,entity,entity_id,action,before,after,changes:[{field,before,after}]}], total}`; newest first. Entities: job, payment, customer, estimate, scrap_sale, setting, user, backup.
+`GET /audit?entity&entity_id&user_id&action&start&end&limit&offset` (`start` inclusive and `end` exclusive are dates in the **server's local timezone**; `at` is UTC) -> `{items:[{id,at,user,entity,entity_id,action,before,after,changes:[{field,before,after}]}], total}`; newest first. Entities: job, payment, customer, estimate, scrap_sale, setting, user, backup.
 
 ## Backups (owner)
-`GET /backups` -> `[{name,created_at,size_bytes,sha256,verified,schema_version}]`; `POST /backups` -> the new item (integrity-checked); `GET /backups/{name}/download` (file); restore is offline only (see docs/OPERATIONS.md).
+`GET /backups` -> `[{name,created_at,size_bytes,sha256,verified,schema_version}]`; `POST /backups` -> 201 and the new item (integrity-checked); `GET /backups/{name}/download` (file); restore is offline only (see docs/OPERATIONS.md).
 
 ## Static
-Everything outside `/api` serves the built frontend (`frontend/dist`) with SPA fallback to `index.html`; unknown `/api/...` paths return JSON 404.
+Everything outside `/api` serves the built frontend (`RINAAZ_FRONTEND_DIST`, normally `frontend/dist`); only `GET`/`HEAD` (other methods -> 405).
+- `/assets/*` comes from `<dist>/assets` with `Cache-Control: public, max-age=31536000, immutable`; a missing asset is 404 (never `index.html`). Paths are resolved and must stay inside that folder (no `..`, backslash, drive colon or NUL).
+- Every other non-`/api` path returns `index.html` with `Cache-Control: no-cache`, so client-side routes survive a refresh. Other files in the dist root (e.g. a favicon) are not served individually.
+- Any `/api/...` path that matches no route returns JSON `404 {"detail":"Not Found"}`, never `index.html`.
+- When the dist folder or its `index.html` is missing, `/` returns 503 with a small page "Frontend not built - run the build" (any other non-`/api` path is a plain 404) and `/api/*` keeps working; a build made later is picked up without a restart.
+- Headers on every response, HTML and API alike: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`. Every `/api` response also has `Cache-Control: no-store` (file downloads set their own).
