@@ -92,9 +92,19 @@ def _apply_figures(job: Job, f: calc.OrderFigures) -> None:
     job.scrap_value, job.profit = f.scrap_value, f.profit
 
 
-def _check_refs(s: Session, payment_mode_id: int | None, estimate_id: int | None = None) -> None:
-    if payment_mode_id is not None and s.get(PaymentMode, payment_mode_id) is None:
+def check_mode(s: Session, mode_id: int | None) -> None:
+    """New records may only use a payment mode that exists and is active (old records keep resolving the name)."""
+    if mode_id is None:
+        return
+    mode = s.get(PaymentMode, mode_id)
+    if mode is None:
         raise ValueError("unknown payment mode")
+    if not mode.active:
+        raise ValueError("payment mode is inactive")
+
+
+def _check_refs(s: Session, payment_mode_id: int | None, estimate_id: int | None = None) -> None:
+    check_mode(s, payment_mode_id)
     if estimate_id is not None and s.get(Estimate, estimate_id) is None:
         raise ValueError("unknown estimate")
 
@@ -182,7 +192,8 @@ def update_job(s: Session, user: User, job_id: int, **changes) -> Job:
     coerced = {k: calc.d(v) if k in DECIMAL_FIELDS else v for k, v in changes.items()}
     candidate = {k: getattr(job, k) for k in CUT_INPUTS} | coerced
     figures = _cut_figures(candidate)   # raises before the job is touched
-    _check_refs(s, coerced.get("payment_mode_id"))
+    if coerced.get("payment_mode_id") != job.payment_mode_id:   # an unchanged (possibly deactivated) mode is fine
+        _check_refs(s, coerced.get("payment_mode_id"))
     before = snapshot(job, JOB_FIELDS)
     for k, v in coerced.items():
         setattr(job, k, v)
@@ -199,74 +210,7 @@ def soft_delete_job(s: Session, user: User, job_id: int, reason: str) -> None:
     before = snapshot(job, JOB_FIELDS)
     job.deleted_at, job.delete_reason = datetime.now(timezone.utc), reason.strip()
     audit(s, user, "job", job.id, "delete", before=before, after=snapshot(job, JOB_FIELDS))
-
-
-def add_payment(s: Session, user: User, *, customer_id: int, paid_on: date, amount_rupees: int,
-                job_id: int | None = None, mode_id: int | None = None, note: str | None = None) -> Payment:
-    _require_int_amount(amount_rupees)
-    if amount_rupees <= 0:
-        raise ValueError("payment must be greater than 0")
-    if s.get(Customer, customer_id) is None:
-        raise NotFound(f"customer {customer_id}")
-    if mode_id is not None and s.get(PaymentMode, mode_id) is None:
-        raise ValueError("unknown payment mode")
-    if job_id is not None and get_job(s, job_id).customer_id != customer_id:
-        raise ValueError("job belongs to a different customer")
-    p = Payment(customer_id=customer_id, job_id=job_id, paid_on=paid_on, amount_paise=amount_rupees * 100,
-                mode_id=mode_id, note=note, created_by=user.id)
-    s.add(p)
-    s.flush()
-    audit(s, user, "payment", p.id, "create", after=snapshot(p, ["customer_id", "job_id", "paid_on", "amount_paise"]))
-    return p
-
-
-def paid_paise(s: Session, job_id: int) -> int:
-    return s.scalar(select(func.coalesce(func.sum(Payment.amount_paise), 0)).where(Payment.job_id == job_id))
-
-
-def job_status(s: Session, job: Job) -> str:
-    """Derived, never typed: PAID when linked payments cover the amount (replaces the PAID/Paid/Due column)."""
-    return "PAID" if paid_paise(s, job.id) >= job.amount_paise else "DUE"
-
-
-def settle_oldest_first(s: Session, user: User, *, customer_id: int, paid_on: date, amount_rupees: int,
-                        mode_id: int | None = None) -> list[Payment]:
-    """Apply a customer payment to unpaid orders oldest-first; any remainder is kept as unallocated credit."""
-    _require_int_amount(amount_rupees)
-    if amount_rupees <= 0:
-        raise ValueError("payment must be greater than 0")
-    remaining = amount_rupees * 100
-    made = []
-    jobs = s.scalars(select(Job).where(Job.customer_id == customer_id, Job.deleted_at.is_(None))
-                     .order_by(Job.order_date, Job.order_no)).all()
-    for job in jobs:
-        owed = job.amount_paise - paid_paise(s, job.id)
-        if owed <= 0 or remaining <= 0:
-            continue
-        part = min(owed, remaining)
-        made.append(add_payment(s, user, customer_id=customer_id, job_id=job.id, paid_on=paid_on,
-                                amount_rupees=part // 100, mode_id=mode_id))
-        remaining -= part
-    if remaining > 0:
-        made.append(add_payment(s, user, customer_id=customer_id, job_id=None, paid_on=paid_on,
-                                amount_rupees=remaining // 100, mode_id=mode_id, note="unallocated credit"))
-    return made
-
-
-def customer_balance(s: Session, customer_id: int) -> dict:
-    invoiced = s.scalar(select(func.coalesce(func.sum(Job.amount_paise), 0))
-                        .where(Job.customer_id == customer_id, Job.deleted_at.is_(None)))
-    paid = s.scalar(select(func.coalesce(func.sum(Payment.amount_paise), 0)).where(Payment.customer_id == customer_id))
-    return {"invoiced_paise": invoiced, "paid_paise": paid, "outstanding_paise": invoiced - paid}
-
-
-def dues(s: Session) -> list[dict]:
-    rows = []
-    for c in s.scalars(select(Customer).order_by(Customer.name)):
-        b = customer_balance(s, c.id)
-        if b["outstanding_paise"] > 0:
-            rows.append({"customer_id": c.id, "name": c.name, **b})
-    return sorted(rows, key=lambda r: -r["outstanding_paise"])
+    detach_job_payments(s, user, job)
 
 
 def save_estimate(s: Session, user: User, *, customer_name: str | None, **inputs) -> Estimate:
@@ -280,3 +224,8 @@ def save_estimate(s: Session, user: User, *, customer_name: str | None, **inputs
     s.flush()
     audit(s, user, "estimate", e.id, "create", after={"inputs": e.inputs})
     return e
+
+
+# Payment logic lives in rinaaz.payments; re-exported so existing callers keep working (bottom import: cycle).
+from rinaaz.payments import (add_payment, apply_credit, customer_balance, detach_job_payments, dues,  # noqa: E402,F401
+                             job_status, list_payments, paid_paise, settle_oldest_first, void_payment)

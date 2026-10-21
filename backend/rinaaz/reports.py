@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from rinaaz.models import Job
-from rinaaz.services import paid_paise
+from rinaaz.payments import paid_by_job
 
 
 def _jobs(s: Session, start: date, end: date) -> list[Job]:
@@ -17,7 +17,8 @@ def _jobs(s: Session, start: date, end: date) -> list[Job]:
 
 def summary(s: Session, start: date, end: date) -> dict:
     jobs = _jobs(s, start, end)
-    paid_each = [min(paid_paise(s, j.id), j.amount_paise) for j in jobs]   # partial payments count; overpay does not
+    paid = paid_by_job(s, [j.id for j in jobs])
+    paid_each = [min(paid.get(j.id, 0), j.amount_paise) for j in jobs]   # partial payments count; overpay does not
     paid_amount = sum(paid_each)
     income = sum(j.amount_paise for j in jobs)
     zero = Decimal(0)

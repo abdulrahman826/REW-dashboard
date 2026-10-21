@@ -96,11 +96,11 @@ def test_patch_keeps_date_and_recomputes(owner):
 
 def test_payment_flow_and_dues(owner):
     j = owner.post("/api/jobs", json=JOB).json()
-    assert [d["name"] for d in owner.get("/api/dues").json()] == ["Test Customer A"]
+    assert [d["name"] for d in owner.get("/api/dues").json()["items"]] == ["Test Customer A"]
     r = owner.post("/api/payments", json={"customer_id": j["customer_id"], "amount_rupees": 1450})
     assert r.status_code == 201
     assert owner.get(f"/api/jobs/{j['id']}").json()["status"] == "PAID"
-    assert owner.get("/api/dues").json() == []
+    assert owner.get("/api/dues").json()["items"] == []
     assert owner.get("/api/jobs", params={"status": "paid"}).json()[0]["id"] == j["id"]
 
 

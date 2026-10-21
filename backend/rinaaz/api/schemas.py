@@ -85,6 +85,11 @@ class PaymentIn(BaseModel):
     paid_on: date | None = None
     mode_id: int | None = None
     job_id: int | None = None   # omit to settle oldest orders first
+    note: str | None = None
+
+
+class VoidIn(BaseModel):
+    reason: str
 
 
 class DeleteIn(BaseModel):

@@ -12,7 +12,7 @@ EST = dict(pieces=2, side_a_in=9, side_b_in=88, thickness_mm=3, density=8.2, sel
 # Assistants legitimately SEND the rates (R6); responses must never contain any of these keys.
 FORBIDDEN = {"profit", "margin", "sheet_cost", "sheet_cost_per_kg", "scrap_per_kg", "scrap_value", "material_cost",
              "margin_incl_scrap"}
-OWNER_ONLY_ROUTES = {("GET", "/api/reports/summary"), ("GET", "/api/reports/weekly"),
+OWNER_ONLY_ROUTES = {("POST", "/api/payments/{payment_id}/void"), ("GET", "/api/reports/summary"), ("GET", "/api/reports/weekly"),
                      ("GET", "/api/reports/monthly"), ("POST", "/api/jobs/{job_id}/delete"),
                      ("GET", "/api/settings"), ("PUT", "/api/settings"), ("POST", "/api/settings/thickness"),
                      ("DELETE", "/api/settings/thickness/{thickness_id}"), ("POST", "/api/settings/payment-modes"),
@@ -47,9 +47,11 @@ def ids(api_owner):
     doomed = api_owner.post("/api/jobs", json=JOB).json()
     est = api_owner.post("/api/estimates", json={**EST, "customer_name": "Test Customer A"}).json()
     thickness = api_owner.post("/api/settings/thickness", json={"mm": 7}).json()
+    payment = api_owner.post("/api/payments", json={"customer_id": job["customer_id"], "job_id": job["id"],
+                                                    "amount_rupees": 10}).json()
     asst = next(u for u in api_owner.get("/api/users").json() if u["username"] == "asst")
     return dict(job_id=job["id"], doomed_id=doomed["id"], customer_id=job["customer_id"], estimate_id=est["id"],
-                thickness_id=thickness["id"], mode_id=1, user_id=asst["id"])
+                thickness_id=thickness["id"], mode_id=1, user_id=asst["id"], payment_id=payment["payments"][0]["id"])
 
 
 def routes(ids, role="owner"):
@@ -78,6 +80,9 @@ def routes(ids, role="owner"):
         ("GET", "/api/jobs/{job_id}", {}),
         ("PATCH", "/api/jobs/{job_id}", {"json": {"weight_kg": 9.5}}),
         ("POST", "/api/payments", {"json": {"customer_id": c, "amount_rupees": 100}}),
+        ("GET", "/api/payments", {}),
+        ("POST", "/api/payments/{payment_id}/void", {"json": {"reason": "typo"}}),
+        ("POST", "/api/customers/{customer_id}/apply-credit", {}),
         ("GET", "/api/dues", {}),
         ("POST", "/api/estimates", {"json": EST}),
         ("GET", "/api/estimates/{estimate_id}", {}),
@@ -91,7 +96,8 @@ def routes(ids, role="owner"):
     for method, template, kw in table:
         job_id = ids["doomed_id"] if template.endswith("/delete") else ids["job_id"]
         out.append((method, template, template.format(
-            job_id=job_id, estimate_id=e, thickness_id=ids["thickness_id"], mode_id=ids["mode_id"], user_id=ids["user_id"]), kw))
+            job_id=job_id, estimate_id=e, thickness_id=ids["thickness_id"], mode_id=ids["mode_id"], user_id=ids["user_id"],
+            payment_id=ids["payment_id"], customer_id=c), kw))
     return out
 
 
@@ -128,7 +134,7 @@ def test_assistant_matrix(api_asst, api_owner, ids):
             if leaked_keys(r.json()):
                 bad.append((method, path, "leaks", leaked_keys(r.json())))
     assert bad == []
-    assert ok == 17
+    assert ok == 19
     assert api_owner.get(f"/api/jobs/{ids['doomed_id']}").status_code == 200  # forbidden delete did nothing
 
 

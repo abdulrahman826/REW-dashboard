@@ -29,31 +29,34 @@ def test_partial_then_full_payment(session, user):
     pay(session, user, job, 950)
     assert svc.job_status(session, job) == "PAID"
     assert svc.customer_balance(session, job.customer_id)["outstanding_paise"] == 0
-    assert svc.dues(session) == []
+    assert svc.dues(session)["items"] == []
 
 
 def test_overpayment_on_order_is_credit(session, user):
     job = svc.create_job(session, user, **T1)
     pay(session, user, job, 2000)
     assert svc.job_status(session, job) == "PAID"
-    assert svc.customer_balance(session, job.customer_id)["outstanding_paise"] == -55000
-    assert svc.dues(session) == []
+    bal = svc.customer_balance(session, job.customer_id)   # D-3: capped at what the order owes, excess is credit
+    assert (bal["outstanding_paise"], bal["credit_paise"], bal["collected_paise"]) == (0, 55000, 200000)
+    assert svc.dues(session)["items"] == []
 
 
 def test_settle_oldest_first_keeps_remainder_as_unallocated_payment(session, user):
     job = svc.create_job(session, user, **T1)
     made = svc.settle_oldest_first(session, user, customer_id=job.customer_id, paid_on=DAY, amount_rupees=2000)
     assert [(p.job_id, p.amount_paise) for p in made] == [(job.id, 145000), (None, 55000)]
-    assert svc.customer_balance(session, job.customer_id)["outstanding_paise"] == -55000
+    bal = svc.customer_balance(session, job.customer_id)
+    assert (bal["outstanding_paise"], bal["credit_paise"]) == (0, 55000)   # D-3: never netted
 
 
-def test_credit_is_not_applied_to_next_order_unresolved_rule(session, user):
-    # R4: credit is not auto-applied; unresolved with owner
+def test_credit_is_not_applied_to_next_order(session, user):
+    # R4 / D-3: credit is never auto-applied; outstanding and credit are reported separately
     first = svc.create_job(session, user, **T1)
     pay(session, user, first, 2000)
     second = svc.create_job(session, user, **T1)
     assert svc.job_status(session, second) == "DUE"
-    assert svc.customer_balance(session, first.customer_id)["outstanding_paise"] == 90000
+    bal = svc.customer_balance(session, first.customer_id)
+    assert (bal["outstanding_paise"], bal["credit_paise"]) == (145000, 55000)
 
 
 @pytest.mark.parametrize("amount", [0, -1, -500])
@@ -78,19 +81,20 @@ def test_payment_cannot_be_attached_to_deleted_order(session, user):
 
 
 # ---------- deletion ----------
-def test_deleted_order_disappears_everywhere_and_payments_remain_as_credit_unresolved_rule(session, user):
-    # Unresolved with owner: deleting a paid order leaves its payments standing as customer credit.
+def test_deleted_order_disappears_everywhere_and_payments_are_detached_as_credit(session, user):
+    # D-4: deleting a paid order detaches its payments; they stand as customer credit (cash unchanged).
     job = svc.create_job(session, user, **T1)
     pay(session, user, job, 500)
     svc.soft_delete_job(session, user, job.id, "entered twice")
     with pytest.raises(svc.NotFound):
         svc.get_job(session, job.id)
-    assert svc.dues(session) == []
+    assert svc.dues(session)["items"] == []
     bal = svc.customer_balance(session, job.customer_id)
-    assert bal == {"invoiced_paise": 0, "paid_paise": 50000, "outstanding_paise": -50000}
+    assert bal == {"invoiced_paise": 0, "collected_paise": 50000, "outstanding_paise": 0, "credit_paise": 50000}
     s = reports.summary(session, date(2026, 10, 1), date(2026, 11, 1))
     assert (s["orders"], s["income_paise"], s["paid_paise"], s["due_paise"]) == (0, 0, 0, 0)
     assert count(session, Payment) == 1
+    assert session.scalars(select(Payment)).one().job_id is None
 
 
 def test_deleted_order_not_listed_by_api(api_owner):
@@ -137,7 +141,7 @@ def test_audit_history_create_update_delete(session, user):
 
 def test_payment_writes_audit_row_with_amount(session, user):
     job = svc.create_job(session, user, **T1)
-    p = pay(session, user, job, 500)
+    p = pay(session, user, job, 500)[0]   # add_payment returns a list now
     log = session.scalars(select(AuditLog).where(AuditLog.entity == "payment")).one()
     assert (log.entity_id, log.action, log.user_id) == (p.id, "create", user.id)
     assert log.after["amount_paise"] == 50000

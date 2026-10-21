@@ -3,6 +3,7 @@ from sqlalchemy import select
 
 from rinaaz import services as svc
 from rinaaz.api.deps import DB, Me, guarded
+from rinaaz.api.serializers import payments_out
 from rinaaz.api.schemas import CustomerIn
 from rinaaz.models import Customer
 
@@ -21,3 +22,9 @@ def customers(user: Me, s: DB, q: str = ""):
 def add_customer(body: CustomerIn, user: Me, s: DB):
     c = guarded(lambda: svc.save_customer(s, user, name=body.name, phone=body.phone, place=body.place))
     return {"id": c.id, "name": c.name}
+
+
+@router.post("/customers/{customer_id}/apply-credit")
+def apply_credit(customer_id: int, user: Me, s: DB):
+    made = guarded(lambda: svc.apply_credit(s, user, customer_id))
+    return {"applied_paise": sum(p.amount_paise for p in made), "payments": payments_out(s, made)}

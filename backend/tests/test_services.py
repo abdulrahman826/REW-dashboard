@@ -91,13 +91,13 @@ def test_settle_oldest_first_with_credit_remainder(session, user):
     svc.settle_oldest_first(session, user, customer_id=a.customer_id, paid_on=date(2026, 10, 6), amount_rupees=1000)
     assert svc.job_status(session, b) == "PAID"
     bal = svc.customer_balance(session, a.customer_id)
-    assert bal["outstanding_paise"] == -10000   # 1000 - 900 remaining owed = ₹100 credit
+    assert (bal["outstanding_paise"], bal["credit_paise"]) == (0, 10000)   # 1000 - 900 owed = ₹100 credit, not netted
 
 
 def test_dues_lists_only_customers_who_owe(session, user):
     svc.create_job(session, user, **T1)
     svc.create_job(session, user, **{**T1, "customer_name": "Test Customer D"}, paid=True)
-    rows = svc.dues(session)
+    rows = svc.dues(session)["items"]
     assert [r["name"] for r in rows] == ["Test Customer A"] and rows[0]["outstanding_paise"] == 145000
 
 
