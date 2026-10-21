@@ -1,7 +1,7 @@
 """Engine, session factory, Decimal-as-text column type, and reference-data seed."""
 from decimal import Decimal
 
-from sqlalchemy import String, create_engine, event
+from sqlalchemy import String, create_engine, event, inspect, text
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.types import TypeDecorator
 
@@ -40,11 +40,37 @@ SEED_PAYMENT_MODES = ["Phone Pay", "Google Pay", "Cash"]  # Record!AX17:AX19
 DEFAULT_DENSITY = Decimal("8.2")  # owner decision 2026-10-21
 
 
-def init_db(engine) -> None:
-    from rinaaz.models import Base, Material, PaymentMode, ThicknessOption
+SCHEMA_VERSION = 2  # bump with any table/column change; there is no migration framework yet (D-17)
 
+
+class SchemaMismatch(Exception):
+    def __init__(self, found, expected):
+        self.found, self.expected = found, expected
+        super().__init__(
+            f"Database schema version is {found or 'missing'} but this program needs {expected}. "
+            "Restore a backup made by a matching version of the program, or contact the maintainer. "
+            "The program will not start on a mismatched database.")
+
+
+def _stored_version(engine) -> str | None:
+    """None for a database that has tables but no recorded version (e.g. created before versioning)."""
+    if "meta" not in inspect(engine).get_table_names():
+        return None
+    with engine.connect() as c:
+        return c.execute(text("SELECT value FROM meta WHERE key='schema_version'")).scalar()
+
+
+def init_db(engine) -> None:
+    from rinaaz.models import Base, Material, Meta, PaymentMode, ThicknessOption
+
+    if inspect(engine).get_table_names():   # existing database: never alter it, only verify it
+        found = _stored_version(engine)
+        if found != str(SCHEMA_VERSION):
+            raise SchemaMismatch(found, str(SCHEMA_VERSION))
     Base.metadata.create_all(engine)
     with make_session_factory(engine)() as s:
+        if s.get(Meta, "schema_version") is None:
+            s.add(Meta(key="schema_version", value=str(SCHEMA_VERSION)))
         if not s.query(Material).count():
             s.add(Material(name="Steel", density=DEFAULT_DENSITY))
         if not s.query(ThicknessOption).count():

@@ -16,6 +16,20 @@ class Base(DeclarativeBase):
     pass
 
 
+class Meta(Base):
+    """Key/value facts about the database itself (schema_version)."""
+    __tablename__ = "meta"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)
+
+
+class Setting(Base):
+    """Owner-editable business settings (see settings_store for the known keys)."""
+    __tablename__ = "settings"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)
+
+
 class User(Base):
     __tablename__ = "users"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -23,6 +37,7 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(200))
     role: Mapped[str] = mapped_column(String(16))  # 'owner' | 'assistant'
     active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     __table_args__ = (CheckConstraint("role in ('owner','assistant')", name="ck_user_role"),)
 
 
@@ -35,6 +50,7 @@ class Customer(Base):
     place: Mapped[str | None] = mapped_column(String(80))
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    merged_into_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"))  # set when merged away (D-12)
 
 
 class Material(Base):
@@ -54,6 +70,7 @@ class PaymentMode(Base):
     __tablename__ = "payment_modes"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(32), unique=True)
+    active: Mapped[bool] = mapped_column(default=True)  # never deleted: history keeps the name
 
 
 class Estimate(Base):
@@ -87,6 +104,7 @@ class Job(Base):
     payment_mode_id: Mapped[int | None] = mapped_column(ForeignKey("payment_modes.id"))
     estimate_id: Mapped[int | None] = mapped_column(ForeignKey("estimates.id"))
     notes: Mapped[str | None] = mapped_column(Text)
+    rates_source: Mapped[str] = mapped_column(String(8), default="entered")  # 'default' = assistant order (D-6)
     sheet_weight_kg: Mapped[Decimal | None] = mapped_column(DecStr)   # calculated snapshot
     waste_kg: Mapped[Decimal | None] = mapped_column(DecStr)
     sheet_cost: Mapped[Decimal | None] = mapped_column(DecStr)
@@ -100,6 +118,7 @@ class Job(Base):
     __table_args__ = (
         CheckConstraint("kind in ('cut','extra_cutting')", name="ck_job_kind"),
         CheckConstraint("amount_paise >= 0 and amount_paise % 100 = 0", name="ck_job_whole_rupees"),
+        CheckConstraint("rates_source in ('entered','default')", name="ck_job_rates_source"),
     )
 
 
@@ -114,7 +133,27 @@ class Payment(Base):
     note: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    void_reason: Mapped[str | None] = mapped_column(Text)
+    voided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     __table_args__ = (CheckConstraint("amount_paise > 0", name="ck_payment_positive"),)
+
+
+class ScrapSale(Base):
+    """Realized scrap revenue (D-1). Voided rows are kept but excluded from totals."""
+    __tablename__ = "scrap_sales"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sold_on: Mapped[date] = mapped_column(Date)
+    weight_kg: Mapped[Decimal] = mapped_column(DecStr)
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    buyer: Mapped[str | None] = mapped_column(String(120))
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    void_reason: Mapped[str | None] = mapped_column(Text)
+    voided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    __table_args__ = (CheckConstraint("amount_paise > 0 and amount_paise % 100 = 0", name="ck_scrap_whole_rupees"),)
 
 
 class AuditLog(Base):
