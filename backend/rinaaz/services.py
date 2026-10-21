@@ -14,6 +14,11 @@ class NotFound(Exception):
     pass
 
 
+class Conflict(Exception):
+    """A uniqueness clash (duplicate name, username, thickness): HTTP 409."""
+
+
+
 def _json(value):
     if isinstance(value, Decimal):
         return str(value)

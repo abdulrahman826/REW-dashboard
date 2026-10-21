@@ -2,21 +2,26 @@
 from fastapi import APIRouter
 from sqlalchemy import select
 
-from rinaaz import calc, services as svc
+from rinaaz import calc, services as svc, settings_store as ss
 from rinaaz.api.deps import DB, Me, assistant_no_density, guarded
 from rinaaz.api.schemas import EstimateIn, OrderCalcIn
 from rinaaz.api.serializers import mask_estimate
-from rinaaz.models import Material, PaymentMode, ThicknessOption
+from rinaaz.models import PaymentMode
 
 router = APIRouter()
 
 
 @router.get("/reference")
 def reference(user: Me, s: DB):
+    """Rate VALUES are never returned, only whether the defaults are set (same for both roles)."""
+    modes = s.scalars(select(PaymentMode).where(PaymentMode.active.is_(True)).order_by(PaymentMode.id))
     return {
-        "density": s.scalars(select(Material).order_by(Material.id)).first().density,
-        "thickness_mm": [t.mm for t in s.scalars(select(ThicknessOption))],
-        "payment_modes": [{"id": m.id, "name": m.name} for m in s.scalars(select(PaymentMode))],
+        "density": ss.get_density(s),
+        "thickness_mm": [t.mm for t in ss.thickness_options(s)],
+        "payment_modes": [{"id": m.id, "name": m.name} for m in modes],
+        "business": ss.business_block(s),
+        "rates_configured": ss.rates_configured(s),
+        "rounding": "half-up (provisional)",
     }
 
 

@@ -1,9 +1,10 @@
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import select
 
-from rinaaz.api.deps import DB, Me
-from rinaaz.api.schemas import LoginIn
-from rinaaz.models import User
+from rinaaz import users
+from rinaaz.api.deps import DB, Me, guarded
+from rinaaz.api.schemas import LoginIn, PasswordIn
+from rinaaz.models import Meta, User
 from rinaaz.security import verify_password
 
 router = APIRouter()
@@ -27,3 +28,15 @@ def logout(request: Request):
 @router.get("/me")
 def me(user: Me):
     return {"username": user.username, "role": user.role}
+
+
+@router.post("/me/password")
+def change_password(body: PasswordIn, user: Me, s: DB):
+    guarded(lambda: users.change_own_password(s, user, body.current, body.new))
+    return {"ok": True}
+
+
+@router.get("/health")
+def health(s: DB):
+    """Unauthenticated liveness check: status and schema version only, no data."""
+    return {"status": "ok", "schema_version": int(s.get(Meta, "schema_version").value)}

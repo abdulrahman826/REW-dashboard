@@ -1,9 +1,9 @@
 """Pydantic request models. Bounds keep absurd input a 422 instead of an arithmetic overflow (500)."""
 from datetime import date
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 Inches = Annotated[Decimal, Field(gt=0, le=10_000)]
 Mm = Annotated[Decimal, Field(gt=0, le=1_000)]
@@ -95,3 +95,48 @@ class CustomerIn(BaseModel):
     name: str
     phone: str | None = None
     place: str | None = None
+
+
+class PasswordIn(BaseModel):
+    current: str
+    new: str
+
+
+class BusinessIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(None, max_length=500)
+    address: str | None = Field(None, max_length=500)
+    phone: str | None = Field(None, max_length=500)
+    quote_footer: str | None = Field(None, max_length=500)
+
+
+class SettingsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    density: Density | None = None
+    business: BusinessIn | None = None
+    default_sheet_cost_per_kg: Rate | None = None
+    default_scrap_per_kg: Rate | None = None
+
+
+class ThicknessIn(BaseModel):
+    mm: Mm
+
+
+class PaymentModeIn(BaseModel):
+    name: str
+
+
+class PaymentModePatch(BaseModel):
+    name: str | None = None
+    active: bool | None = None
+
+
+class UserIn(BaseModel):
+    username: str
+    password: str
+    role: Literal["assistant"] = "assistant"
+
+
+class UserPatch(BaseModel):
+    active: bool | None = None
+    password: str | None = None

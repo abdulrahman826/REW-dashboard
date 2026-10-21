@@ -47,6 +47,8 @@ def guarded(fn):
         return fn()
     except svc.NotFound as e:
         raise HTTPException(404, str(e))
+    except svc.Conflict as e:
+        raise HTTPException(409, str(e))
     except ValueError as e:
         raise HTTPException(422, str(e))
     except (InvalidOperation, OverflowError):

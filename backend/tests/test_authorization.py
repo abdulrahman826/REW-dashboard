@@ -13,7 +13,12 @@ EST = dict(pieces=2, side_a_in=9, side_b_in=88, thickness_mm=3, density=8.2, sel
 FORBIDDEN = {"profit", "margin", "sheet_cost", "sheet_cost_per_kg", "scrap_per_kg", "scrap_value", "material_cost",
              "margin_incl_scrap"}
 OWNER_ONLY_ROUTES = {("GET", "/api/reports/summary"), ("GET", "/api/reports/weekly"),
-                     ("GET", "/api/reports/monthly"), ("POST", "/api/jobs/{job_id}/delete")}
+                     ("GET", "/api/reports/monthly"), ("POST", "/api/jobs/{job_id}/delete"),
+                     ("GET", "/api/settings"), ("PUT", "/api/settings"), ("POST", "/api/settings/thickness"),
+                     ("DELETE", "/api/settings/thickness/{thickness_id}"), ("POST", "/api/settings/payment-modes"),
+                     ("PATCH", "/api/settings/payment-modes/{mode_id}"), ("GET", "/api/users"), ("POST", "/api/users"),
+                     ("PATCH", "/api/users/{user_id}")}
+PASSWORDS = {"owner": "ownerpass1", "assistant": "asstpass12"}
 
 
 def no_density(body):
@@ -41,15 +46,28 @@ def ids(api_owner):
     job = api_owner.post("/api/jobs", json=JOB).json()
     doomed = api_owner.post("/api/jobs", json=JOB).json()
     est = api_owner.post("/api/estimates", json={**EST, "customer_name": "Test Customer A"}).json()
-    return dict(job_id=job["id"], doomed_id=doomed["id"], customer_id=job["customer_id"], estimate_id=est["id"])
+    thickness = api_owner.post("/api/settings/thickness", json={"mm": 7}).json()
+    asst = next(u for u in api_owner.get("/api/users").json() if u["username"] == "asst")
+    return dict(job_id=job["id"], doomed_id=doomed["id"], customer_id=job["customer_id"], estimate_id=est["id"],
+                thickness_id=thickness["id"], mode_id=1, user_id=asst["id"])
 
 
-def routes(ids):
-    """(method, template, path, request kwargs) for every /api route except login. Logout is last."""
+def routes(ids, role="owner"):
+    """(method, template, path, request kwargs) for every /api route except login and health. Logout is last."""
     c, e = ids["customer_id"], ids["estimate_id"]
     table = [
         ("GET", "/api/me", {}),
         ("GET", "/api/reference", {}),
+        ("POST", "/api/me/password", {"json": {"current": PASSWORDS[role], "new": "changed-pass1"}}),
+        ("GET", "/api/settings", {}),
+        ("PUT", "/api/settings", {"json": {"business": {"name": "Test Works"}, "default_scrap_per_kg": 30}}),
+        ("POST", "/api/settings/thickness", {"json": {"mm": 9}}),
+        ("DELETE", "/api/settings/thickness/{thickness_id}", {}),
+        ("POST", "/api/settings/payment-modes", {"json": {"name": "Card"}}),
+        ("PATCH", "/api/settings/payment-modes/{mode_id}", {"json": {"name": "Phone Pay 2"}}),
+        ("GET", "/api/users", {}),
+        ("POST", "/api/users", {"json": {"username": "helper", "password": "helperpass1", "role": "assistant"}}),
+        ("PATCH", "/api/users/{user_id}", {"json": {"active": True}}),
         ("POST", "/api/calc/order", {"json": ORDER}),
         ("POST", "/api/calc/estimate", {"json": EST}),
         ("GET", "/api/customers", {}),
@@ -72,14 +90,15 @@ def routes(ids):
     out = []
     for method, template, kw in table:
         job_id = ids["doomed_id"] if template.endswith("/delete") else ids["job_id"]
-        out.append((method, template, template.format(job_id=job_id, estimate_id=e), kw))
+        out.append((method, template, template.format(
+            job_id=job_id, estimate_id=e, thickness_id=ids["thickness_id"], mode_id=ids["mode_id"], user_id=ids["user_id"]), kw))
     return out
 
 
 def test_route_table_covers_every_api_route(api_app, ids):
     spec = api_app.openapi()["paths"]  # the schema is generated on demand even though /openapi.json is disabled
     actual = {(m.upper(), path) for path, ops in spec.items() for m in ops if path.startswith("/api")}
-    table = {(m, tpl) for m, tpl, _, _ in routes(ids)} | {("POST", "/api/login")}
+    table = {(m, tpl) for m, tpl, _, _ in routes(ids)} | {("POST", "/api/login"), ("GET", "/api/health")}
     assert actual == table
 
 
@@ -97,7 +116,7 @@ def test_anonymous_gets_401_on_every_route_but_login(api_app, ids):
 
 def test_assistant_matrix(api_asst, api_owner, ids):
     bad, ok = [], 0
-    for method, tpl, path, kw in routes(ids):
+    for method, tpl, path, kw in routes(ids, "assistant"):
         r = api_asst.request(method, path, **({**kw, "json": no_density(kw["json"])} if "json" in kw else kw))
         if (method, tpl) in OWNER_ONLY_ROUTES:
             if r.status_code != 403:
@@ -109,7 +128,7 @@ def test_assistant_matrix(api_asst, api_owner, ids):
             if leaked_keys(r.json()):
                 bad.append((method, path, "leaks", leaked_keys(r.json())))
     assert bad == []
-    assert ok == 16
+    assert ok == 17
     assert api_owner.get(f"/api/jobs/{ids['doomed_id']}").status_code == 200  # forbidden delete did nothing
 
 
