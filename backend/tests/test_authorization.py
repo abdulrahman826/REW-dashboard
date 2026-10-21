@@ -9,10 +9,10 @@ ORDER = dict(width_in=12, height_in=48, thickness_mm=2, pieces=2, weight_kg=10, 
 JOB = {**ORDER, "customer_name": "Test Customer A", "order_date": "2026-10-21"}
 EST = dict(pieces=2, side_a_in=9, side_b_in=88, thickness_mm=3, density=8.2, sell_per_kg=200,
            sheet_cost_per_kg=86, scrap_per_kg=33, loss_share=0.3)
-# Responses to an assistant must never contain any of these keys (D-6/D-8). Assistants send rates only on
-# estimates (R6); on orders they are omitted (the owner's defaults apply) and sending them is a 403.
+# Responses to an assistant must never contain any of these keys (D-6/D-8/D-9). Assistants never send rates or
+# density, on orders or estimates (the owner's defaults apply); sending them is a 403.
 FORBIDDEN = {"profit", "margin", "sheet_cost", "sheet_cost_per_kg", "scrap_per_kg", "scrap_value", "material_cost",
-             "margin_incl_scrap", "rates_source", "excel_profit", "est_scrap_value"}
+             "margin_incl_scrap", "rates_source", "excel_profit", "est_scrap_value", "margin_incl_est_scrap"}
 OWNER_ONLY_ROUTES = {("POST", "/api/payments/{payment_id}/void"), ("POST", "/api/customers/{customer_id}/merge"),
                      ("GET", "/api/reports/summary"), ("GET", "/api/reports/weekly"),
                      ("GET", "/api/reports/monthly"), ("POST", "/api/jobs/{job_id}/delete"),
@@ -25,9 +25,8 @@ PASSWORDS = {"owner": "ownerpass1", "assistant": "asstpass12"}
 
 
 def no_owner_fields(body):
-    """Assistants may not send density, and on orders not the rates either (owner defaults apply); estimates keep rates."""
-    drop = {"density"} if "side_a_in" in body else {"density", "sheet_cost_per_kg", "scrap_per_kg"}
-    return {k: v for k, v in body.items() if k not in drop}
+    """Assistants may not send density or the rates (owner defaults apply), on orders and estimates alike."""
+    return {k: v for k, v in body.items() if k not in {"density", "sheet_cost_per_kg", "scrap_per_kg"}}
 
 
 def leaked_keys(node) -> set:
@@ -97,7 +96,9 @@ def routes(ids, role="owner"):
         ("POST", "/api/customers/{customer_id}/apply-credit", {}),
         ("GET", "/api/dues", {}),
         ("POST", "/api/estimates", {"json": EST}),
+        ("GET", "/api/estimates", {"params": {"q": "Test"}}),
         ("GET", "/api/estimates/{estimate_id}", {}),
+        ("GET", "/api/estimates/{estimate_id}/order-draft", {}),
         ("GET", "/api/reports/summary", {"params": {"start": "2026-10-01", "end": "2026-11-01"}}),
         ("GET", "/api/reports/weekly", {"params": {"start": "2026-10-01"}}),
         ("GET", "/api/reports/monthly", {"params": {"year": 2026}}),
@@ -147,7 +148,7 @@ def test_assistant_matrix(api_asst, api_owner, ids):
             if leaked_keys(r.json()):
                 bad.append((method, path, "leaks", leaked_keys(r.json())))
     assert bad == []
-    assert ok == 21
+    assert ok == 23      # +2: GET /estimates and GET /estimates/{id}/order-draft
     assert api_owner.get(f"/api/jobs/{ids['doomed_id']}").status_code == 200  # forbidden delete did nothing
 
 
@@ -173,7 +174,7 @@ def test_owner_still_sees_costs(api_owner, ids):
     assert {"excel_profit", "margin", "sheet_cost", "est_scrap_value", "rates_source"} <= job.keys()
     assert "profit" not in job and "scrap_value" not in job
     assert {"sheet_cost_per_kg", "scrap_per_kg"} <= est["inputs"].keys()
-    assert {"material_cost", "margin", "scrap_value", "margin_incl_scrap"} <= est["results"].keys()
+    assert {"material_cost", "margin", "est_scrap_value", "margin_incl_est_scrap"} <= est["results"].keys()
     assert {"material_cost", "margin"} <= api_owner.post("/api/calc/estimate", json=EST).json().keys()
 
 
@@ -187,11 +188,21 @@ def test_assistant_responses_never_leak_costs(api_asst, ids):
         api_asst.post("/api/calc/order", json=no_owner_fields(ORDER)),
         api_asst.post("/api/calc/estimate", json=no_owner_fields(EST)),
         api_asst.post("/api/estimates", json=no_owner_fields(EST)), api_asst.get(f"/api/estimates/{e}"),
+        api_asst.get("/api/estimates"), api_asst.get(f"/api/estimates/{e}/order-draft"),
         api_asst.get("/api/dues"), api_asst.get("/api/customers"),
     ]
     for r in calls:
         assert r.status_code < 300, r.request.url
         assert leaked_keys(r.json()) == set(), (r.request.method, str(r.request.url), leaked_keys(r.json()))
+
+
+def test_assistant_estimate_responses_have_no_density_either(api_asst, ids):
+    """Orders show their own density to everyone; estimates (D-9) never show it to an assistant."""
+    e = ids["estimate_id"]
+    for r in (api_asst.post("/api/estimates", json=no_owner_fields(EST)), api_asst.get(f"/api/estimates/{e}"),
+              api_asst.get("/api/estimates"), api_asst.get(f"/api/estimates/{e}/order-draft"),
+              api_asst.post("/api/calc/estimate", json=no_owner_fields(EST))):
+        assert r.status_code < 300 and "density" not in r.text
 
 
 def test_assistant_estimate_masking_keeps_non_cost_fields(api_asst, ids):

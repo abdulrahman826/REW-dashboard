@@ -330,17 +330,55 @@ def soft_delete_job(s: Session, user: User, job_id: int, reason: str) -> None:
     detach_job_payments(s, user, job)
 
 
-def save_estimate(s: Session, user: User, *, customer_name: str | None, **inputs) -> Estimate:
-    """inputs: pieces, side_a_in, side_b_in, thickness_mm, density, sell_per_kg, sheet_cost_per_kg, scrap_per_kg, loss_share"""
+ESTIMATE_RENAMES = {"scrap_value": "est_scrap_value", "margin_incl_scrap": "margin_incl_est_scrap"}   # unrealized (D-1)
+
+
+def estimate_calc(s: Session, *, density=None, sheet_cost_per_kg=None, scrap_per_kg=None, **inputs) -> tuple[dict, dict]:
+    """(resolved inputs, results). Omitted rates -> the owner's defaults, omitted density -> Material (D-6, D-9)."""
+    sheet, scrap, _ = resolve_rates(s, sheet_cost_per_kg, scrap_per_kg)
+    inputs |= dict(density=calc.d(density) if density is not None else default_density(s),
+                   sheet_cost_per_kg=sheet, scrap_per_kg=scrap)
     f = calc.estimate_figures(**inputs)
+    return inputs, {ESTIMATE_RENAMES.get(k, k): v for k, v in f.__dict__.items()}
+
+
+def save_estimate(s: Session, user: User, *, customer_name: str | None, note: str | None = None, **given) -> Estimate:
+    """given: pieces, side_a_in, side_b_in, thickness_mm, sell_per_kg, loss_share; optional density and both rates."""
+    inputs, results = estimate_calc(s, **given)
     customer = get_or_create_customer(s, user, customer_name) if customer_name else None
-    e = Estimate(customer_id=customer.id if customer else None, created_by=user.id,
+    e = Estimate(customer_id=customer.id if customer else None, created_by=user.id, note=note or None,
                  inputs={k: str(calc.d(v)) for k, v in inputs.items()},
-                 results={k: str(v) for k, v in f.__dict__.items()})
+                 results={k: str(v) for k, v in results.items()})
     s.add(e)
     s.flush()
-    audit(s, user, "estimate", e.id, "create", after={"inputs": e.inputs})
+    audit(s, user, "estimate", e.id, "create", after={"inputs": e.inputs, "note": e.note})
     return e
+
+
+def list_estimates(s: Session, *, q: str | None = None, limit: int = 50, offset: int = 0) -> tuple[list[Estimate], int]:
+    """Newest first. `q` = case-insensitive substring of the customer name or the note."""
+    where = []
+    if q and q.strip():
+        where.append(or_(Customer.name_key.contains(customer_key(q), autoescape=True),
+                         func.lower(Estimate.note).contains(q.strip().lower(), autoescape=True)))
+    src = Estimate.__table__.outerjoin(Customer, Customer.id == Estimate.customer_id)
+    total = s.scalar(select(func.count()).select_from(src).where(*where))
+    rows = s.scalars(select(Estimate).select_from(src).where(*where).order_by(Estimate.id.desc())
+                     .limit(limit).offset(offset)).all()
+    return rows, total
+
+
+def order_draft(s: Session, estimate_id: int) -> dict:
+    """Prefill for a new order (D-11): sizes, thickness, pieces, price and the forecast (usable) weight as a hint only."""
+    e = s.get(Estimate, estimate_id)
+    if e is None:
+        raise NotFound(f"estimate {estimate_id}")
+    i = e.inputs
+    return {"customer_name": s.get(Customer, e.customer_id).name if e.customer_id else None,
+            "width_in": calc.d(i["side_a_in"]), "height_in": calc.d(i["side_b_in"]),
+            "thickness_mm": calc.d(i["thickness_mm"]), "pieces": int(i["pieces"]),
+            "price_per_kg": calc.d(i["sell_per_kg"]), "estimate_id": e.id,
+            "forecast_weight_kg": calc.d(e.results["usable_weight_kg"])}
 
 
 # Payment logic lives in rinaaz.payments; re-exported so existing callers keep working (bottom import: cycle).

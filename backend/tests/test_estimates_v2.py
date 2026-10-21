@@ -1,0 +1,218 @@
+"""Estimates API v2 (Plan 2A task 7): defaults, assistant masking, list/search/paging, order draft."""
+import json
+from pathlib import Path
+
+import pytest
+
+from rinaaz import calc
+
+V = json.loads((Path(__file__).parent / "golden_vectors.json").read_text())["estimator_sheet1"]
+FULL = V["inputs"]                                   # owner body: density 8.2, rates 86 / 33
+PLAIN = {k: v for k, v in FULL.items() if k not in ("density", "sheet_cost_per_kg", "scrap_per_kg")}
+FORBIDDEN = {"profit", "margin", "sheet_cost", "sheet_cost_per_kg", "scrap_per_kg", "scrap_value", "est_scrap_value",
+             "material_cost", "margin_incl_est_scrap", "margin_incl_scrap", "excel_profit", "rates_source", "density"}
+WEIGHTS = {"total_weight_kg", "usable_weight_kg", "loss_weight_kg", "sell_value"}
+OWNER_RESULTS = {"material_cost", "margin", "est_scrap_value", "margin_incl_est_scrap"}
+JOB = dict(width_in=9, height_in=88, thickness_mm=3, pieces=2, weight_kg=17, price_per_kg=200,
+           customer_name="Test Customer A", order_date="2026-10-21")
+
+
+def leaks(node) -> set:
+    if isinstance(node, dict):
+        return (FORBIDDEN & node.keys()) | set().union(*(leaks(v) for v in node.values()), set())
+    if isinstance(node, list):
+        return set().union(*(leaks(v) for v in node), set())
+    return set()
+
+
+def close(actual, expected):
+    assert abs(float(actual) - expected) < 1e-9, (actual, expected)
+
+
+def set_defaults(owner, sheet=86, scrap=33, density=None):
+    body = {"default_sheet_cost_per_kg": sheet, "default_scrap_per_kg": scrap} | ({"density": density} if density else {})
+    assert owner.put("/api/settings", json=body).status_code == 200
+
+
+# ---------------- golden / owner ----------------
+def test_owner_calc_and_saved_estimate_match_golden_vector(api_owner):
+    calc_out = api_owner.post("/api/calc/estimate", json=FULL).json()
+    made = api_owner.post("/api/estimates", json={**FULL, "customer_name": "Test Customer A", "note": "gate"})
+    assert made.status_code == 201
+    saved = made.json()
+    got = api_owner.get(f"/api/estimates/{saved['id']}").json()
+    expected = {("est_scrap_value" if k == "scrap_value" else "margin_incl_est_scrap" if k == "margin_incl_scrap" else k): v
+                for k, v in V["expected"].items()}
+    assert set(calc_out) == WEIGHTS | OWNER_RESULTS
+    for k, v in expected.items():
+        close(calc_out[k], v)
+        close(saved["results"][k], v)
+        close(got["results"][k], v)
+    assert "scrap_value" not in calc_out and "margin_incl_scrap" not in calc_out
+    assert got.keys() == {"id", "customer_id", "customer", "created_at", "inputs", "results", "note", "converted_order_no"}
+    assert (got["customer"], got["note"], got["converted_order_no"]) == ("Test Customer A", "gate", None)
+    assert {"sheet_cost_per_kg", "scrap_per_kg", "density"} <= got["inputs"].keys()
+
+
+# ---------------- defaults ----------------
+def test_owner_omitted_rates_and_density_use_defaults(api_owner):
+    set_defaults(api_owner, density=8.2)
+    body = {k: v for k, v in FULL.items() if k not in ("density", "sheet_cost_per_kg", "scrap_per_kg")}
+    out = api_owner.post("/api/calc/estimate", json=body).json()
+    for k, v in V["expected"].items():
+        close(out["est_scrap_value" if k == "scrap_value" else "margin_incl_est_scrap" if k == "margin_incl_scrap" else k], v)
+    stored = api_owner.post("/api/estimates", json=body).json()["inputs"]
+    assert (float(stored["sheet_cost_per_kg"]), float(stored["scrap_per_kg"]), float(stored["density"])) == (86, 33, 8.2)
+
+
+def test_assistant_uses_defaults_and_sees_only_weights_and_sell_value(api_owner, api_asst):
+    set_defaults(api_owner, density=8.2)
+    out = api_asst.post("/api/calc/estimate", json=PLAIN).json()
+    assert set(out) == WEIGHTS
+    for k in WEIGHTS:
+        close(out[k], V["expected"][k])
+    made = api_asst.post("/api/estimates", json=PLAIN).json()
+    assert set(made["results"]) == WEIGHTS
+    close(made["results"]["sell_value"], V["expected"]["sell_value"])
+    # the owner reads the same estimate with the default rates that were applied
+    got = api_owner.get(f"/api/estimates/{made['id']}").json()
+    close(got["results"]["material_cost"], V["expected"]["material_cost"])
+    close(got["results"]["margin_incl_est_scrap"], V["expected"]["margin_incl_scrap"])
+
+
+def test_density_omitted_means_material_density(api_owner):
+    set_defaults(api_owner)
+    body = {k: v for k, v in FULL.items() if k != "density"}
+    out = api_owner.post("/api/calc/estimate", json=body).json()
+    expect = calc.plate_weight_kg(9, 88, 3, 2, api_owner.get("/api/reference").json()["density"])
+    close(out["total_weight_kg"], float(expect))
+
+
+@pytest.mark.parametrize("path", ["/api/calc/estimate", "/api/estimates"])
+def test_missing_defaults_is_422_for_both_roles(api_owner, api_asst, path):
+    for client in (api_asst, api_owner):
+        r = client.post(path, json=PLAIN)
+        assert r.status_code == 422 and "default rates have not been set by the owner" in r.json()["detail"]
+    assert api_owner.get("/api/estimates").json()["total"] == 0
+
+
+@pytest.mark.parametrize("path", ["/api/calc/estimate", "/api/estimates"])
+@pytest.mark.parametrize("one", [{"sheet_cost_per_kg": 86}, {"scrap_per_kg": 33}])
+def test_supplying_only_one_rate_is_422(api_owner, path, one):
+    set_defaults(api_owner)
+    assert api_owner.post(path, json={**PLAIN, **one}).status_code == 422
+
+
+@pytest.mark.parametrize("path", ["/api/calc/estimate", "/api/estimates"])
+@pytest.mark.parametrize("field", ["density", "sheet_cost_per_kg", "scrap_per_kg"])
+def test_assistant_owner_only_inputs_are_403(api_owner, api_asst, path, field):
+    set_defaults(api_owner)
+    r = api_asst.post(path, json={**PLAIN, field: FULL[field]})
+    assert r.status_code == 403 and r.json() == {"detail": "owner only"}
+    assert api_asst.post(path, json={**PLAIN, field: None}).status_code in (200, 201)
+
+
+# ---------------- masking on every read ----------------
+def test_assistant_reads_are_masked_everywhere(api_owner, api_asst):
+    set_defaults(api_owner)
+    eid = api_owner.post("/api/estimates", json={**FULL, "customer_name": "Test Customer A", "note": "n"}).json()["id"]
+    reads = [api_asst.get(f"/api/estimates/{eid}"), api_asst.get("/api/estimates"),
+             api_asst.get(f"/api/estimates/{eid}/order-draft"), api_asst.post("/api/estimates", json=PLAIN),
+             api_asst.post("/api/calc/estimate", json=PLAIN)]
+    for r in reads:
+        assert r.status_code < 300, r.text
+        assert leaks(r.json()) == set(), (str(r.request.url), leaks(r.json()))
+    one = reads[0].json()
+    assert set(one["results"]) == WEIGHTS
+    assert not {"sheet_cost_per_kg", "scrap_per_kg", "density"} & one["inputs"].keys()
+    assert {"pieces", "side_a_in", "side_b_in", "thickness_mm", "sell_per_kg", "loss_share"} <= one["inputs"].keys()
+    assert reads[1].json()["items"][0]["results"].keys() == WEIGHTS
+
+
+# ---------------- list / search / paging ----------------
+def make(owner, name=None, note=None, **over):
+    body = {**FULL, **over} | ({"customer_name": name} if name else {}) | ({"note": note} if note else {})
+    r = owner.post("/api/estimates", json=body)
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def test_list_newest_first_search_and_paging(api_owner):
+    a = make(api_owner, "Test Customer Alpha", "gate panel")
+    b = make(api_owner, "Test Customer Beta", None)
+    c = make(api_owner, None, "Alpha-grade check")
+    d = make(api_owner, "Test Customer Alpha", "window")
+    ids = lambda r: [e["id"] for e in r.json()["items"]]  # noqa: E731
+    everything = api_owner.get("/api/estimates")
+    assert ids(everything) == [d, c, b, a] and everything.json()["total"] == 4
+    by_name = api_owner.get("/api/estimates", params={"q": "alpha"})          # name OR note, any case
+    assert ids(by_name) == [d, c, a] and by_name.json()["total"] == 3
+    assert ids(api_owner.get("/api/estimates", params={"q": "GATE"})) == [a]
+    assert api_owner.get("/api/estimates", params={"q": "zzz"}).json() == {"items": [], "total": 0}
+    page = api_owner.get("/api/estimates", params={"limit": 2, "offset": 1})
+    assert ids(page) == [c, b] and page.json()["total"] == 4
+    assert ids(api_owner.get("/api/estimates", params={"limit": 2, "offset": 3})) == [a]
+    for bad in ({"limit": 0}, {"limit": 1001}, {"offset": -1}):
+        assert api_owner.get("/api/estimates", params=bad).status_code == 422
+    item = everything.json()["items"][0]
+    assert item.keys() == {"id", "customer_id", "customer", "created_at", "inputs", "results", "note", "converted_order_no"}
+    assert item["note"] == "window" and OWNER_RESULTS <= item["results"].keys()
+    no_customer = everything.json()["items"][1]
+    assert (no_customer["customer_id"], no_customer["customer"]) == (None, None)
+
+
+def test_percent_in_search_is_literal(api_owner):
+    make(api_owner, "Test Customer A", "50% advance")
+    make(api_owner, "Test Customer B", "other")
+    assert api_owner.get("/api/estimates", params={"q": "%"}).json()["total"] == 1
+
+
+# ---------------- converted flag ----------------
+def test_converted_order_no_is_lowest_live_order(api_owner):
+    set_defaults(api_owner)
+    eid, other = make(api_owner, "Test Customer A"), make(api_owner, "Test Customer B")
+    api_owner.post("/api/jobs", json=JOB)                                            # order 1, unrelated
+    first = api_owner.post("/api/jobs", json={**JOB, "estimate_id": eid}).json()      # order 2
+    second = api_owner.post("/api/jobs", json={**JOB, "estimate_id": eid}).json()     # order 3
+    assert (first["order_no"], second["order_no"]) == (2, 3)
+    flag = lambda i: api_owner.get(f"/api/estimates/{i}").json()["converted_order_no"]  # noqa: E731
+    assert flag(eid) == 2 and flag(other) is None
+    by_id = {e["id"]: e["converted_order_no"] for e in api_owner.get("/api/estimates").json()["items"]}
+    assert by_id == {eid: 2, other: None}
+    # deleting the lowest order moves the flag to the next live one, deleting both clears it
+    assert api_owner.post(f"/api/jobs/{first['id']}/delete", json={"reason": "dup"}).status_code == 200
+    assert flag(eid) == 3
+    assert api_owner.post(f"/api/jobs/{second['id']}/delete", json={"reason": "dup"}).status_code == 200
+    assert flag(eid) is None
+
+
+def test_assistant_sees_converted_flag(api_owner, api_asst):
+    set_defaults(api_owner)
+    eid = make(api_owner, "Test Customer A")
+    assert api_asst.post("/api/jobs", json={k: v for k, v in JOB.items()} | {"estimate_id": eid}).status_code == 201
+    assert api_asst.get(f"/api/estimates/{eid}").json()["converted_order_no"] == 1
+
+
+# ---------------- order draft ----------------
+def test_order_draft_contents_identical_for_both_roles(api_owner, api_asst):
+    eid = make(api_owner, "Test Customer A", "note")
+    owner_draft = api_owner.get(f"/api/estimates/{eid}/order-draft")
+    assert owner_draft.status_code == 200
+    d = owner_draft.json()
+    assert d.keys() == {"customer_name", "width_in", "height_in", "thickness_mm", "pieces", "price_per_kg",
+                        "estimate_id", "forecast_weight_kg"}
+    assert (d["customer_name"], d["width_in"], d["height_in"], d["thickness_mm"], d["pieces"], d["price_per_kg"],
+            d["estimate_id"]) == ("Test Customer A", 9, 88, 3, 2, 200, eid)
+    close(d["forecast_weight_kg"], V["expected"]["usable_weight_kg"])
+    assert api_asst.get(f"/api/estimates/{eid}/order-draft").json() == d
+
+
+def test_order_draft_without_customer(api_owner):
+    d = api_owner.get(f"/api/estimates/{make(api_owner)}/order-draft").json()
+    assert d["customer_name"] is None
+
+
+def test_unknown_estimate_is_404(api_owner, api_asst):
+    for client in (api_owner, api_asst):
+        assert client.get("/api/estimates/999").status_code == 404
+        assert client.get("/api/estimates/999/order-draft").status_code == 404

@@ -81,6 +81,7 @@ class Estimate(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     inputs: Mapped[dict] = mapped_column(JSON)   # decimals stored as strings
     results: Mapped[dict] = mapped_column(JSON)
+    note: Mapped[str | None] = mapped_column(String(500))
 
 
 class Job(Base):

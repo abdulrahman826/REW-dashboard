@@ -3,7 +3,7 @@ from fastapi import APIRouter
 from sqlalchemy import select
 
 from rinaaz import calc, services as svc, settings_store as ss
-from rinaaz.api.deps import DB, Me, assistant_no_density, assistant_no_owner_fields, guarded
+from rinaaz.api.deps import DB, Me, assistant_no_owner_fields, guarded
 from rinaaz.api.schemas import EstimateIn, OrderCalcIn
 from rinaaz.api.serializers import mask_estimate
 from rinaaz.models import PaymentMode
@@ -43,8 +43,7 @@ def calc_order(body: OrderCalcIn, user: Me, s: DB):
 
 @router.post("/calc/estimate")
 def calc_estimate(body: EstimateIn, user: Me, s: DB):
-    assistant_no_density(user, body)
-    f = guarded(lambda: calc.estimate_figures(
-        body.pieces, body.side_a_in, body.side_b_in, body.thickness_mm, body.density or svc.default_density(s),
-        body.sell_per_kg, body.sheet_cost_per_kg, body.scrap_per_kg, body.loss_share))
-    return mask_estimate(user, {}, f.__dict__)[1]
+    assistant_no_owner_fields(user, body)
+    _, results = guarded(lambda: svc.estimate_calc(
+        s, **body.model_dump(exclude={"customer_name", "note"})))
+    return mask_estimate(user, {}, results)[1]

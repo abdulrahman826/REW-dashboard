@@ -38,8 +38,9 @@ def test_order_vector_through_api(api_owner):
 def test_estimate_vector_through_api(api_owner):
     r = api_owner.post("/api/calc/estimate", json=EST["inputs"])
     assert r.status_code == 200
+    renamed = {"scrap_value": "est_scrap_value", "margin_incl_scrap": "margin_incl_est_scrap"}   # per docs/API.md
     for k, v in EST["expected"].items():
-        close(r.json()[k], v)
+        close(r.json()[renamed.get(k, k)], v)
 
 
 def test_order_vector_saved_as_job(api_owner):

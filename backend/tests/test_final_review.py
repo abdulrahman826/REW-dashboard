@@ -81,8 +81,8 @@ DENSITY_ROUTES = [("/api/jobs", JOB, 201), ("/api/calc/order", ORDER, 200),
 @pytest.mark.parametrize("path,body,ok", DENSITY_ROUTES)
 def test_assistant_density_is_403_without_it_is_fine(api_asst, api_owner, path, body, ok):
     api_owner.put("/api/settings", json={"default_sheet_cost_per_kg": 70, "default_scrap_per_kg": 33})
-    # On orders assistants send neither density nor rates (D-6: the owner's defaults apply); estimates keep rates.
-    drop = {"density"} | ({"sheet_cost_per_kg", "scrap_per_kg"} if path in ("/api/jobs", "/api/calc/order") else set())
+    # Assistants send neither density nor rates (D-6, D-9: the owner's defaults apply), on orders and estimates.
+    drop = {"density", "sheet_cost_per_kg", "scrap_per_kg"}
     assert api_asst.post(path, json=body).status_code == 403
     without = {k: v for k, v in body.items() if k not in drop}
     assert api_asst.post(path, json=without).status_code == ok

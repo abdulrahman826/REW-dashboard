@@ -4,7 +4,7 @@ Base path `/api`. JSON in and out. Auth: signed session cookie set by `POST /api
 
 Conventions: money is integer **paise** in fields named `*_paise` (and whole rupees in `amount_rupees` where the existing contract has it). Weights/dimensions/rates are JSON numbers. Dates are `YYYY-MM-DD`; timestamps ISO-8601 UTC. Lists that can grow return `{"items": [...], "total": N}` and accept `limit` (1-1000, default 50) and `offset`.
 
-**Owner-only data** (never in any assistant response, including estimates, lists, exports, audit and errors): profit, margin, sheet cost, `sheet_cost_per_kg`, `scrap_per_kg`, scrap value, `material_cost`, `margin_incl_scrap`, `rates_source`, density edits.
+**Owner-only data** (never in any assistant response, including estimates, lists, exports, audit and errors): profit, margin, sheet cost, `sheet_cost_per_kg`, `scrap_per_kg`, scrap value, `material_cost`, `est_scrap_value`, `margin_incl_est_scrap`, `rates_source`, density edits.
 
 ## Auth and session
 | Method Path | Role | Body / query | Response |

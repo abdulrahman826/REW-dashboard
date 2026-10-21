@@ -63,7 +63,3 @@ def assistant_no_owner_fields(user: User, body) -> None:
     if user.role != "owner" and any(getattr(body, f, None) is not None for f in OWNER_ORDER_FIELDS):
         raise HTTPException(403, "owner only")
 
-
-def assistant_no_density(user: User, body) -> None:
-    if user.role != "owner" and body.density is not None:
-        raise HTTPException(403, "owner only")

@@ -2,11 +2,11 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from rinaaz import services as svc
-from rinaaz.models import AuditLog, Customer, Job, PaymentMode, Payment, User
+from rinaaz.models import AuditLog, Customer, Estimate, Job, PaymentMode, Payment, User
 
 
 def utc(moment: datetime | None) -> datetime | None:
@@ -70,10 +70,30 @@ def payment_out(s: Session, p: Payment) -> dict:
     return payments_out(s, [p])[0]
 
 
+ASSISTANT_RESULTS = ("total_weight_kg", "usable_weight_kg", "loss_weight_kg", "sell_value")
+OWNER_INPUTS = ("sheet_cost_per_kg", "scrap_per_kg", "density")
+
+
 def mask_estimate(user: User, inputs: dict, results: dict) -> tuple[dict, dict]:
-    """Assistants never see cost, margin or scrap figures (R5); the owner gets everything."""
+    """Assistants get weights and the sell value only: no cost, margin, scrap or density (D-9)."""
     if user.role == "owner":
         return inputs, results
-    return ({k: v for k, v in inputs.items() if k not in ("sheet_cost_per_kg", "scrap_per_kg")},
-            {k: v for k, v in results.items()
-             if k not in ("material_cost", "margin", "scrap_value", "margin_incl_scrap")})
+    return ({k: v for k, v in inputs.items() if k not in OWNER_INPUTS},
+            {k: results[k] for k in ASSISTANT_RESULTS if k in results})
+
+
+def estimates_out(s: Session, rows: list[Estimate], user: User) -> list[dict]:
+    """estimate_out for many rows: one lookup per related table. converted_order_no = lowest live order number."""
+    cids = {e.customer_id for e in rows if e.customer_id is not None}
+    names = dict(s.execute(select(Customer.id, Customer.name).where(Customer.id.in_(cids))).all()) if cids else {}
+    ids = [e.id for e in rows]
+    converted = dict(s.execute(select(Job.estimate_id, func.min(Job.order_no))
+                               .where(Job.estimate_id.in_(ids), Job.deleted_at.is_(None))
+                               .group_by(Job.estimate_id)).all()) if ids else {}
+    out = []
+    for e in rows:
+        inputs, results = mask_estimate(user, e.inputs, e.results)
+        out.append({"id": e.id, "customer_id": e.customer_id, "customer": names.get(e.customer_id),
+                    "created_at": utc(e.created_at), "inputs": inputs, "results": results, "note": e.note,
+                    "converted_order_no": converted.get(e.id)})
+    return out

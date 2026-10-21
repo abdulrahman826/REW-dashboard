@@ -70,16 +70,17 @@ class ExtraIn(BaseModel):
 
 
 class EstimateIn(BaseModel):
-    customer_name: str | None = None
     pieces: Pieces
     side_a_in: Inches
     side_b_in: Inches
     thickness_mm: Mm
-    density: Density | None = None
     sell_per_kg: Price
-    sheet_cost_per_kg: Rate
-    scrap_per_kg: Rate
     loss_share: Annotated[Decimal, Field(ge=0, lt=1)] = Decimal("0.3")
+    customer_name: str | None = None
+    note: Note | None = None
+    density: Density | None = None            # owner only; omitted -> Material density
+    sheet_cost_per_kg: Rate | None = None     # owner only; omit BOTH -> the owner's default rates (D-6)
+    scrap_per_kg: Rate | None = None
 
 
 class PaymentIn(BaseModel):
