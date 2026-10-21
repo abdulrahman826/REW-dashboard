@@ -254,11 +254,11 @@ JOB_SORTS = {"order_date": Job.order_date, "order_no": Job.order_no, "amount": J
 
 def list_jobs(s: Session, *, q: str | None = None, status: str | None = None, start: date | None = None,
               end: date | None = None, customer_id: int | None = None, kind: str | None = None,
-              rates_source: str | None = None, sort: str = "order_date", order: str = "desc", limit: int = 50,
+              rates_source: str | None = None, sort: str = "order_date", order: str = "desc", limit: int | None = 50,
               offset: int = 0) -> tuple[list[tuple[Job, str, int]], int]:
     """Live orders -> ([(job, customer_name, paid_paise)], total). Everything is SQL: one grouped payments subquery
     decides PAID/DUE, so `total` is right with any filter. `q` = customer name contains OR order number equals digits.
-    Ties break on id, in the sort direction, so pages never overlap or skip."""
+    Ties break on id, in the sort direction, so pages never overlap or skip. limit=None returns every match (exports)."""
     if sort not in JOB_SORTS or order not in ("asc", "desc"):
         raise ValueError("sort must be order_date, order_no or amount; order asc or desc")
     status = status.upper() if status else None

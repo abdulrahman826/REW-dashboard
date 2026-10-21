@@ -85,9 +85,9 @@ def customer_balance(s: Session, customer_id: int) -> dict:
             "credit_paise": total(Payment.job_id.is_(None))}
 
 
-def dues(s: Session, limit: int = 50, offset: int = 0) -> dict:
+def dues(s: Session, limit: int | None = 50, offset: int = 0) -> dict:
     """Customers with outstanding > 0, biggest first. total/total_outstanding cover every such customer, not just
-    the page; total_credit is the credit held for ALL customers (money held on their behalf)."""
+    the page; total_credit is the credit held for ALL customers (money held on their behalf). limit=None = all."""
     paid = (select(Payment.job_id.label("job_id"), func.sum(Payment.amount_paise).label("paid"))
             .where(LIVE, Payment.job_id.is_not(None)).group_by(Payment.job_id).subquery())
     owed = Job.amount_paise - func.coalesce(paid.c.paid, 0)
@@ -243,9 +243,9 @@ def trim_overpaid(s: Session, user: User, job: Job) -> None:
 
 
 def list_payments(s: Session, *, customer_id: int | None = None, job_id: int | None = None, start: date | None = None,
-                  end: date | None = None, include_voided: bool = False, limit: int = 50,
+                  end: date | None = None, include_voided: bool = False, limit: int | None = 50,
                   offset: int = 0) -> tuple[list[Payment], int]:
-    """Newest first (paid_on, then id). start <= paid_on < end. Returns (page, total)."""
+    """Newest first (paid_on, then id). start <= paid_on < end. Returns (page, total). limit=None = all (exports)."""
     where = []
     if customer_id is not None:
         where.append(Payment.customer_id == customer_id)

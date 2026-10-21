@@ -22,7 +22,9 @@ OWNER_ONLY_ROUTES = {("POST", "/api/payments/{payment_id}/void"), ("POST", "/api
                      ("PATCH", "/api/users/{user_id}"), ("GET", "/api/jobs/prefill"),
                      ("GET", "/api/jobs/{job_id}/history"), ("GET", "/api/reports/series"),
                      ("GET", "/api/reports/daily"), ("POST", "/api/scrap-sales"), ("GET", "/api/scrap-sales"),
-                     ("POST", "/api/scrap-sales/{scrap_id}/void")}
+                     ("POST", "/api/scrap-sales/{scrap_id}/void"), ("GET", "/api/export/orders.xlsx"),
+                     ("GET", "/api/export/dues.xlsx"), ("GET", "/api/export/payments.xlsx"),
+                     ("GET", "/api/export/report.xlsx"), ("GET", "/api/export/customer/{customer_id}.xlsx")}
 SCRAP = {"sold_on": "2026-10-21", "weight_kg": 1.5, "amount_rupees": 90, "buyer": "Test Buyer"}
 PASSWORDS = {"owner": "ownerpass1", "assistant": "asstpass12"}
 
@@ -109,6 +111,11 @@ def routes(ids, role="owner"):
         ("GET", "/api/reports/series", {"params": {"start": "2026-10-01", "end": "2026-11-01", "granularity": "week"}}),
         ("GET", "/api/reports/daily", {"params": {"date": "2026-10-21"}}),
         ("GET", "/api/dashboard", {}),
+        ("GET", "/api/export/orders.xlsx", {}),
+        ("GET", "/api/export/dues.xlsx", {}),
+        ("GET", "/api/export/payments.xlsx", {}),
+        ("GET", "/api/export/report.xlsx", {"params": {"start": "2026-10-01", "end": "2026-11-01", "granularity": "week"}}),
+        ("GET", "/api/export/customer/{customer_id}.xlsx", {}),
         ("POST", "/api/scrap-sales", {"json": SCRAP}),
         ("GET", "/api/scrap-sales", {"params": {"start": "2026-10-01", "end": "2026-11-01"}}),
         ("POST", "/api/scrap-sales/{scrap_id}/void", {"json": {"reason": "typo"}}),
