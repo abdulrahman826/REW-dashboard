@@ -60,7 +60,7 @@ def test_assistant_and_owner_can_save_customer(session, user):
 def test_customer_endpoint_audits_update(api_owner, api_asst):
     assert api_asst.post("/api/customers", json={"name": "Test Customer A", "phone": "1"}).status_code == 200
     assert api_owner.post("/api/customers", json={"name": "Test Customer A", "place": "Town"}).status_code == 200
-    assert api_owner.get("/api/customers").json()[0]["phone"] == "1"
+    assert api_owner.get("/api/customers").json()["items"][0]["phone"] == "1"
 
 
 # ---- C: summary paid/due honours partial payments ----

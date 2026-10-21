@@ -30,9 +30,9 @@ Session lifetime: `RINAAZ_SESSION_HOURS` (default 12), absolute from login; afte
 ## Customers
 | Method Path | Role | Notes |
 |---|---|---|
-| `GET /customers?q&limit&offset` | user | items `{id,name,phone,place,outstanding_paise,credit_paise,open_orders,orders}`; merged-away customers hidden |
+| `GET /customers?q&limit&offset` | user | `{items:[{id,name,phone,place,outstanding_paise,credit_paise,open_orders,orders}], total}` sorted by name; merged-away customers hidden |
 | `POST /customers` `{name,phone?,place?}` | user | create or update contact (audited) -> `{id,name}` |
-| `GET /customers/{id}` | user | `{id,name,phone,place,notes,invoiced_paise,collected_paise,outstanding_paise,credit_paise, open_orders:[job_out], recent_orders:[job_out], payments:[payment_out]}` |
+| `GET /customers/{id}` | user | `{id,name,phone,place,notes,invoiced_paise,collected_paise,outstanding_paise,credit_paise, open_orders:[job_out], recent_orders:[job_out] (latest 10), payments:[payment_out] (latest 50 incl. voided), merged_into}`; `merged_into` is null, or the target id for a merged-away customer (visible to the owner only, 404 for the assistant) |
 | `PATCH /customers/{id}` `{name?,phone?,place?,notes?}` | user | 409 if the new name equals another customer (message suggests merging); audited |
 | `POST /customers/{id}/merge` `{into_id}` | owner | moves orders, payments, estimates; source hidden; -> `{moved:{orders,payments,estimates}}` |
 | `POST /customers/{id}/apply-credit` | user | applies unallocated credit to oldest open orders -> `{applied_paise, payments:[payment_out]}` |

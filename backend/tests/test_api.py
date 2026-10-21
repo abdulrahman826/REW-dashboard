@@ -116,7 +116,7 @@ def test_extra_cutting_and_summary(owner):
 
 def test_customer_search(owner):
     owner.post("/api/customers", json={"name": "Test Customer C", "phone": "1"})
-    assert [c["name"] for c in owner.get("/api/customers", params={"q": "customer c"}).json()] == ["Test Customer C"]
+    assert [c["name"] for c in owner.get("/api/customers", params={"q": "customer c"}).json()["items"]] == ["Test Customer C"]
 
 
 def test_estimate_can_be_read_back_and_linked_to_an_order(owner):

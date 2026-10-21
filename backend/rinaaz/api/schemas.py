@@ -104,6 +104,17 @@ class CustomerIn(BaseModel):
     place: str | None = None
 
 
+class CustomerPatch(BaseModel):
+    name: str | None = None
+    phone: str | None = None
+    place: str | None = None
+    notes: str | None = None
+
+
+class MergeIn(BaseModel):
+    into_id: int
+
+
 class PasswordIn(BaseModel):
     current: str
     new: str
