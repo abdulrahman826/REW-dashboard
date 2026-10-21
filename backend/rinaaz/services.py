@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from rinaaz import calc
-from rinaaz.models import AuditLog, Customer, Estimate, Job, Material, Payment, User
+from rinaaz.models import AuditLog, Customer, Estimate, Job, Material, Payment, PaymentMode, User
 
 
 class NotFound(Exception):
@@ -28,7 +28,8 @@ def snapshot(obj, fields) -> dict:
 
 JOB_FIELDS = ["order_no", "kind", "customer_id", "order_date", "width_in", "height_in", "thickness_mm", "pieces",
               "weight_kg", "price_per_kg", "density", "sheet_cost_per_kg", "scrap_per_kg", "amount_paise",
-              "payment_mode_id", "estimate_id", "notes", "profit", "deleted_at", "delete_reason"]
+              "payment_mode_id", "estimate_id", "notes", "sheet_weight_kg", "waste_kg", "sheet_cost", "scrap_value",
+              "profit", "deleted_at", "delete_reason"]
 
 
 def audit(s: Session, user: User | None, entity: str, entity_id: int, action: str, before=None, after=None) -> None:
@@ -63,12 +64,28 @@ def _next_order_no(s: Session) -> int:
     return (s.scalar(select(func.max(Job.order_no))) or 0) + 1
 
 
-def _fill_cut_figures(job: Job) -> None:
-    f = calc.order_figures(job.width_in, job.height_in, job.thickness_mm, job.pieces, job.weight_kg,
-                           job.price_per_kg, job.density, job.sheet_cost_per_kg, job.scrap_per_kg)
+def _cut_figures(v: dict) -> calc.OrderFigures:
+    """Pure: raises ValueError on invalid input. `v` holds the nine cut inputs."""
+    return calc.order_figures(v["width_in"], v["height_in"], v["thickness_mm"], v["pieces"], v["weight_kg"],
+                              v["price_per_kg"], v["density"], v["sheet_cost_per_kg"], v["scrap_per_kg"])
+
+
+def _apply_figures(job: Job, f: calc.OrderFigures) -> None:
     job.amount_paise = f.amount_rupees * 100
     job.sheet_weight_kg, job.waste_kg, job.sheet_cost = f.sheet_weight_kg, f.waste_kg, f.sheet_cost
     job.scrap_value, job.profit = f.scrap_value, f.profit
+
+
+def _check_refs(s: Session, payment_mode_id: int | None, estimate_id: int | None = None) -> None:
+    if payment_mode_id is not None and s.get(PaymentMode, payment_mode_id) is None:
+        raise ValueError("unknown payment mode")
+    if estimate_id is not None and s.get(Estimate, estimate_id) is None:
+        raise ValueError("unknown estimate")
+
+
+def _require_int_amount(amount_rupees) -> None:
+    if isinstance(amount_rupees, bool) or not isinstance(amount_rupees, int):
+        raise ValueError("amount must be a whole number of rupees")
 
 
 def _insert_job(s: Session, user: User, job: Job, paid: bool) -> Job:
@@ -79,8 +96,10 @@ def _insert_job(s: Session, user: User, job: Job, paid: bool) -> Job:
                 s.add(job)
                 s.flush()
             break
-        except IntegrityError:
-            s.expunge(job) if job in s else None
+        except IntegrityError as exc:
+            if "jobs.order_no" not in str(exc.orig):
+                raise
+            # SQLAlchemy already expunged the pending object when the savepoint rolled back.
     else:
         raise RuntimeError("could not allocate an order number")
     audit(s, user, "job", job.id, "create", after=snapshot(job, JOB_FIELDS))
@@ -94,15 +113,16 @@ def create_job(s: Session, user: User, *, customer_name: str, order_date: date, 
                pieces: int, weight_kg, price_per_kg, sheet_cost_per_kg, scrap_per_kg, density=None,
                payment_mode_id: int | None = None, paid: bool = False, estimate_id: int | None = None,
                notes: str | None = None) -> Job:
+    inputs = dict(width_in=calc.d(width_in), height_in=calc.d(height_in), thickness_mm=calc.d(thickness_mm),
+                  pieces=pieces, weight_kg=calc.d(weight_kg), price_per_kg=calc.d(price_per_kg),
+                  density=calc.d(density) if density is not None else default_density(s),
+                  sheet_cost_per_kg=calc.d(sheet_cost_per_kg), scrap_per_kg=calc.d(scrap_per_kg))
+    figures = _cut_figures(inputs)   # validate everything before anything is written
+    _check_refs(s, payment_mode_id, estimate_id)
     customer = get_or_create_customer(s, user, customer_name)
-    job = Job(kind="cut", customer_id=customer.id, order_date=order_date, width_in=calc.d(width_in),
-              height_in=calc.d(height_in), thickness_mm=calc.d(thickness_mm), pieces=pieces,
-              weight_kg=calc.d(weight_kg), price_per_kg=calc.d(price_per_kg),
-              density=calc.d(density) if density is not None else default_density(s),
-              sheet_cost_per_kg=calc.d(sheet_cost_per_kg), scrap_per_kg=calc.d(scrap_per_kg),
-              payment_mode_id=payment_mode_id, estimate_id=estimate_id, notes=notes, created_by=user.id,
-              amount_paise=0, profit=Decimal(0))
-    _fill_cut_figures(job)  # raises ValueError on invalid input before anything is stored
+    job = Job(kind="cut", customer_id=customer.id, order_date=order_date, **inputs,
+              payment_mode_id=payment_mode_id, estimate_id=estimate_id, notes=notes, created_by=user.id)
+    _apply_figures(job, figures)
     return _insert_job(s, user, job, paid)
 
 
@@ -111,6 +131,7 @@ def create_extra_cutting(s: Session, user: User, *, customer_name: str, order_da
     """Workbook Sheet6 'Extra Cutting': income counted wholly as profit (Record!AD21 adds Sheet6!F4)."""
     if amount_rupees <= 0:
         raise ValueError("amount must be greater than 0")
+    _check_refs(s, payment_mode_id)
     customer = get_or_create_customer(s, user, customer_name)
     job = Job(kind="extra_cutting", customer_id=customer.id, order_date=order_date, amount_paise=amount_rupees * 100,
               profit=Decimal(amount_rupees), payment_mode_id=payment_mode_id, notes=notes, created_by=user.id)
@@ -121,6 +142,10 @@ EDITABLE = {"order_date", "width_in", "height_in", "thickness_mm", "pieces", "we
             "density", "sheet_cost_per_kg", "scrap_per_kg", "payment_mode_id", "notes"}
 DECIMAL_FIELDS = {"width_in", "height_in", "thickness_mm", "weight_kg", "price_per_kg", "density",
                   "sheet_cost_per_kg", "scrap_per_kg"}
+
+
+CUT_INPUTS = ("width_in", "height_in", "thickness_mm", "pieces", "weight_kg", "price_per_kg", "density",
+              "sheet_cost_per_kg", "scrap_per_kg")
 
 
 def get_job(s: Session, job_id: int) -> Job:
@@ -138,10 +163,14 @@ def update_job(s: Session, user: User, job_id: int, **changes) -> Job:
     unknown = set(changes) - EDITABLE
     if unknown:
         raise ValueError(f"cannot edit: {sorted(unknown)}")
+    coerced = {k: calc.d(v) if k in DECIMAL_FIELDS else v for k, v in changes.items()}
+    candidate = {k: getattr(job, k) for k in CUT_INPUTS} | coerced
+    figures = _cut_figures(candidate)   # raises before the job is touched
+    _check_refs(s, coerced.get("payment_mode_id"))
     before = snapshot(job, JOB_FIELDS)
-    for k, v in changes.items():
-        setattr(job, k, calc.d(v) if k in DECIMAL_FIELDS else v)
-    _fill_cut_figures(job)
+    for k, v in coerced.items():
+        setattr(job, k, v)
+    _apply_figures(job, figures)
     job.updated_at = datetime.now(timezone.utc)
     audit(s, user, "job", job.id, "update", before=before, after=snapshot(job, JOB_FIELDS))
     return job
@@ -158,8 +187,15 @@ def soft_delete_job(s: Session, user: User, job_id: int, reason: str) -> None:
 
 def add_payment(s: Session, user: User, *, customer_id: int, paid_on: date, amount_rupees: int,
                 job_id: int | None = None, mode_id: int | None = None, note: str | None = None) -> Payment:
+    _require_int_amount(amount_rupees)
     if amount_rupees <= 0:
         raise ValueError("payment must be greater than 0")
+    if s.get(Customer, customer_id) is None:
+        raise NotFound(f"customer {customer_id}")
+    if mode_id is not None and s.get(PaymentMode, mode_id) is None:
+        raise ValueError("unknown payment mode")
+    if job_id is not None and get_job(s, job_id).customer_id != customer_id:
+        raise ValueError("job belongs to a different customer")
     p = Payment(customer_id=customer_id, job_id=job_id, paid_on=paid_on, amount_paise=amount_rupees * 100,
                 mode_id=mode_id, note=note, created_by=user.id)
     s.add(p)
@@ -180,6 +216,7 @@ def job_status(s: Session, job: Job) -> str:
 def settle_oldest_first(s: Session, user: User, *, customer_id: int, paid_on: date, amount_rupees: int,
                         mode_id: int | None = None) -> list[Payment]:
     """Apply a customer payment to unpaid orders oldest-first; any remainder is kept as unallocated credit."""
+    _require_int_amount(amount_rupees)
     if amount_rupees <= 0:
         raise ValueError("payment must be greater than 0")
     remaining = amount_rupees * 100
