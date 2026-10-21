@@ -100,9 +100,9 @@ def test_deleted_order_disappears_everywhere_and_payments_are_detached_as_credit
 def test_deleted_order_not_listed_by_api(api_owner):
     body = {k: v for k, v in T1.items() if k != "order_date"}
     job = api_owner.post("/api/jobs", json=body).json()
-    assert [j["id"] for j in api_owner.get("/api/jobs").json()] == [job["id"]]
+    assert [j["id"] for j in api_owner.get("/api/jobs").json()["items"]] == [job["id"]]
     assert api_owner.post(f"/api/jobs/{job['id']}/delete", json={"reason": "dup"}).status_code == 200
-    assert api_owner.get("/api/jobs").json() == []
+    assert api_owner.get("/api/jobs").json() == {"items": [], "total": 0}
 
 
 @pytest.mark.parametrize("reason", ["", "   ", "\n\t"])

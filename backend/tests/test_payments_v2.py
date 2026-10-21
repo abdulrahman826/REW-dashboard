@@ -14,7 +14,7 @@ T1 = dict(customer_name="Test Customer A", order_date=date(2026, 10, 21), width_
           pieces=2, weight_kg=10, price_per_kg=145, sheet_cost_per_kg=70, scrap_per_kg=33, density="7.9")   # Rs 1450
 D1, D2, D3 = date(2026, 10, 22), date(2026, 10, 23), date(2026, 10, 24)
 JOB = {k: v for k, v in T1.items() if k != "order_date"} | {"order_date": "2026-10-21"}
-JOB_ASST = {k: v for k, v in JOB.items() if k != "density"}
+JOB_ASST = {k: v for k, v in JOB.items() if k not in ("density", "sheet_cost_per_kg", "scrap_per_kg")}   # D-6
 OWNER_ONLY = {"profit", "margin", "sheet_cost", "sheet_cost_per_kg", "scrap_per_kg", "scrap_value", "material_cost",
               "margin_incl_scrap", "rates_source", "excel_profit", "est_scrap_value"}
 PAYMENT_OUT_KEYS = {"id", "customer_id", "customer", "job_id", "order_no", "paid_on", "amount_paise", "mode_id", "mode",
@@ -410,7 +410,8 @@ def owner(api_owner):
 
 
 @pytest.fixture()
-def asst(api_asst):
+def asst(api_asst, api_owner):
+    api_owner.put("/api/settings", json={"default_sheet_cost_per_kg": 70, "default_scrap_per_kg": 33})   # assistants use these
     api_asst.role = "assistant"
     return api_asst
 
@@ -537,12 +538,12 @@ def test_job_out_has_paid_and_due_for_every_role_in_lists(owner, asst):
     owner.post("/api/payments", json={"customer_id": a["customer_id"], "job_id": b["id"], "amount_rupees": 1450})
     assert (a["paid_paise"], a["due_paise"]) == (0, 145000)                 # created DUE
     for client in (owner, asst):
-        by_id = {j["id"]: j for j in client.get("/api/jobs").json()}
+        by_id = {j["id"]: j for j in client.get("/api/jobs").json()["items"]}
         assert (by_id[a["id"]]["paid_paise"], by_id[a["id"]]["due_paise"], by_id[a["id"]]["status"]) == (50000, 95000, "DUE")
         assert (by_id[b["id"]]["paid_paise"], by_id[b["id"]]["due_paise"], by_id[b["id"]]["status"]) == (145000, 0, "PAID")
         one = client.get(f"/api/jobs/{a['id']}").json()
         assert (one["paid_paise"], one["due_paise"]) == (50000, 95000)
-    assert owner.get("/api/jobs", params={"status": "paid"}).json()[0]["id"] == b["id"]
+    assert owner.get("/api/jobs", params={"status": "paid"}).json()["items"][0]["id"] == b["id"]
     patched = owner.patch(f"/api/jobs/{a['id']}", json={"weight_kg": 9.5}).json()
     assert (patched["paid_paise"], patched["due_paise"]) == (50000, 137800 - 50000)
 
@@ -557,11 +558,11 @@ def test_job_list_uses_a_constant_number_of_payment_queries(owner, api_app):
     hook = lambda conn, cur, stmt, *a: seen.append(stmt)   # noqa: E731
     event.listen(engine, "before_cursor_execute", hook)
     try:
-        assert len(owner.get("/api/jobs").json()) == 6
+        assert len(owner.get("/api/jobs").json()["items"]) == 6
     finally:
         event.remove(engine, "before_cursor_execute", hook)
-    assert sum("FROM payments" in q for q in seen) == 1
-    assert sum("FROM customers" in q for q in seen) == 1          # names for 3 customers come from one query
+    assert sum("FROM payments" in q for q in seen) == 1           # one grouped subquery, joined (no per-row query)
+    assert sum("FROM customers" in q for q in seen) == 0          # customer names come from the same JOIN
 
 
 def test_delete_order_detaches_payments_via_api(owner):

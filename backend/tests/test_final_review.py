@@ -21,9 +21,9 @@ def test_failed_commit_is_a_500_and_nothing_persists(api_app, monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(Session, "commit", lambda self: (_ for _ in ()).throw(RuntimeError("disk full")))
         assert c.post("/api/jobs", json=JOB).status_code == 500
-    assert c.get("/api/jobs").json() == []
+    assert c.get("/api/jobs").json() == {"items": [], "total": 0}
     assert c.post("/api/jobs", json=JOB).status_code == 201
-    assert len(c.get("/api/jobs").json()) == 1
+    assert len(c.get("/api/jobs").json()["items"]) == 1
 
 
 # ---- B: customer edits are audited ----
@@ -80,8 +80,11 @@ DENSITY_ROUTES = [("/api/jobs", JOB, 201), ("/api/calc/order", ORDER, 200),
 
 @pytest.mark.parametrize("path,body,ok", DENSITY_ROUTES)
 def test_assistant_density_is_403_without_it_is_fine(api_asst, api_owner, path, body, ok):
+    api_owner.put("/api/settings", json={"default_sheet_cost_per_kg": 70, "default_scrap_per_kg": 33})
+    # On orders assistants send neither density nor rates (D-6: the owner's defaults apply); estimates keep rates.
+    drop = {"density"} | ({"sheet_cost_per_kg", "scrap_per_kg"} if path in ("/api/jobs", "/api/calc/order") else set())
     assert api_asst.post(path, json=body).status_code == 403
-    without = {k: v for k, v in body.items() if k != "density"}
+    without = {k: v for k, v in body.items() if k not in drop}
     assert api_asst.post(path, json=without).status_code == ok
     assert api_asst.post(path, json={**without, "density": None}).status_code == ok
     assert api_owner.post(path, json=body).status_code == ok

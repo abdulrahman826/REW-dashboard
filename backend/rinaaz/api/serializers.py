@@ -1,9 +1,17 @@
 """Response shaping. Role-aware masking (assistants never see cost, margin, scrap or profit) lives only here."""
+from datetime import datetime, timezone
+from decimal import Decimal
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from rinaaz import services as svc
-from rinaaz.models import Customer, Job, PaymentMode, Payment, User
+from rinaaz.models import AuditLog, Customer, Job, PaymentMode, Payment, User
+
+
+def utc(moment: datetime | None) -> datetime | None:
+    """SQLite hands back naive datetimes; they are UTC, so say so (fresh rows are already aware)."""
+    return moment.replace(tzinfo=timezone.utc) if moment is not None and moment.tzinfo is None else moment
 
 
 def job_out(s: Session, job: Job, user: User, paid: int | None = None, customer: str | None = None) -> dict:
@@ -20,11 +28,26 @@ def job_out(s: Session, job: Job, user: User, paid: int | None = None, customer:
         "paid_paise": paid, "due_paise": max(job.amount_paise - paid, 0), "notes": job.notes,
         "sheet_weight_kg": job.sheet_weight_kg, "waste_kg": job.waste_kg,
         "negative_waste": bool(job.waste_kg is not None and job.waste_kg < 0),
+        "estimate_id": job.estimate_id, "created_at": utc(job.created_at),
     }
     if user.role == "owner":
-        out.update(sheet_cost_per_kg=job.sheet_cost_per_kg, scrap_per_kg=job.scrap_per_kg,
-                   sheet_cost=job.sheet_cost, scrap_value=job.scrap_value, profit=job.profit)
+        amount = Decimal(job.amount_paise // 100)
+        if job.kind == "extra_cutting":      # no sheet, no scrap: the whole amount is margin
+            margin, scrap, excel = amount, Decimal(0), amount
+        else:
+            margin, scrap, excel = amount - job.sheet_cost, job.scrap_value, job.profit
+        out.update(sheet_cost_per_kg=job.sheet_cost_per_kg, scrap_per_kg=job.scrap_per_kg, sheet_cost=job.sheet_cost,
+                   margin=margin, est_scrap_value=scrap, excel_profit=excel, rates_source=job.rates_source)
     return out
+
+
+def audit_out(row: AuditLog, username: str | None) -> dict:
+    """Audit item per docs/API.md: before/after snapshots plus the list of fields that differ."""
+    before, after = row.before or {}, row.after or {}
+    changes = [{"field": k, "before": before.get(k), "after": after.get(k)}
+               for k in dict.fromkeys([*before, *after]) if before.get(k) != after.get(k)]
+    return {"id": row.id, "at": utc(row.at), "user": username, "entity": row.entity, "entity_id": row.entity_id,
+            "action": row.action, "before": row.before, "after": row.after, "changes": changes}
 
 
 def payments_out(s: Session, rows: list[Payment]) -> list[dict]:
@@ -39,7 +62,7 @@ def payments_out(s: Session, rows: list[Payment]) -> list[dict]:
     return [{"id": p.id, "customer_id": p.customer_id, "customer": customers.get(p.customer_id), "job_id": p.job_id,
              "order_no": orders.get(p.job_id), "paid_on": p.paid_on, "amount_paise": p.amount_paise,
              "mode_id": p.mode_id, "mode": modes.get(p.mode_id), "note": p.note, "voided": p.voided_at is not None,
-             "void_reason": p.void_reason, "created_at": p.created_at, "created_by": users.get(p.created_by)}
+             "void_reason": p.void_reason, "created_at": utc(p.created_at), "created_by": users.get(p.created_by)}
             for p in rows]
 
 

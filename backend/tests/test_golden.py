@@ -30,8 +30,9 @@ def test_estimate_vector_through_calc():
 def test_order_vector_through_api(api_owner):
     r = api_owner.post("/api/calc/order", json=ORDER["inputs"])
     assert r.status_code == 200
+    renamed = {"profit": "excel_profit", "scrap_value": "est_scrap_value"}      # owner outputs per docs/API.md
     for k, v in ORDER["expected"].items():
-        close(r.json()[k], v)
+        close(r.json()[renamed.get(k, k)], v)
 
 
 def test_estimate_vector_through_api(api_owner):
@@ -44,5 +45,6 @@ def test_estimate_vector_through_api(api_owner):
 def test_order_vector_saved_as_job(api_owner):
     r = api_owner.post("/api/jobs", json={**ORDER["inputs"], "customer_name": "Test Customer A"})
     assert r.status_code == 201
-    for k in ("amount_rupees", "sheet_weight_kg", "waste_kg", "profit"):
-        close(r.json()[k], ORDER["expected"][k])
+    for k, name in (("amount_rupees", "amount_rupees"), ("sheet_weight_kg", "sheet_weight_kg"),
+                    ("waste_kg", "waste_kg"), ("profit", "excel_profit")):
+        close(r.json()[name], ORDER["expected"][k])

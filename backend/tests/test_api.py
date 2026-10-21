@@ -51,7 +51,7 @@ def test_reference_data(owner):
 def test_calc_order_preview_matches_workbook(owner):
     body = {k: v for k, v in JOB.items() if k not in ("customer_name", "order_date")}
     r = owner.post("/api/calc/order", json=body).json()
-    assert r["amount_rupees"] == 1450 and abs(r["profit"] - 685.511062528) < 1e-6
+    assert r["amount_rupees"] == 1450 and abs(r["excel_profit"] - 685.511062528) < 1e-6
 
 
 def test_calc_rejects_bad_input_with_422(owner):
@@ -66,21 +66,31 @@ def test_estimate_preview_and_save(owner):
     assert owner.post("/api/estimates", json=body).status_code == 201
 
 
+ASST_JOB = {k: v for k, v in JOB.items() if k not in ("density", "sheet_cost_per_kg", "scrap_per_kg")}
+ASST_CALC = {k: v for k, v in ASST_JOB.items() if k not in ("customer_name", "order_date")}
+
+
+def set_defaults(owner):
+    assert owner.put("/api/settings", json={"default_sheet_cost_per_kg": 70, "default_scrap_per_kg": 33}).status_code == 200
+
+
 def test_job_lifecycle_and_assistant_cannot_see_profit(owner, asst):
+    set_defaults(owner)
     created = owner.post("/api/jobs", json=JOB)
-    assert created.status_code == 201 and created.json()["status"] == "DUE" and "profit" in created.json()
+    assert created.status_code == 201 and created.json()["status"] == "DUE" and "excel_profit" in created.json()
     jid = created.json()["id"]
     a = asst.get(f"/api/jobs/{jid}").json()
     assert "profit" not in a and "sheet_cost" not in a and "scrap_value" not in a and a["amount_rupees"] == 1450
-    assert "profit" not in asst.get("/api/jobs").json()[0]
-    r = asst.post("/api/calc/order", json={k: v for k, v in JOB.items()
-                                           if k not in ("customer_name", "order_date", "density")})
-    assert r.status_code == 200 and r.json().keys().isdisjoint({"profit", "margin", "sheet_cost", "scrap_value"})
+    assert "profit" not in asst.get("/api/jobs").json()["items"][0]
+    r = asst.post("/api/calc/order", json=ASST_CALC)
+    assert r.status_code == 200 and r.json().keys().isdisjoint({"profit", "margin", "sheet_cost", "scrap_value",
+                                                                 "excel_profit", "est_scrap_value"})
 
 
 def test_assistant_can_create_but_not_delete_or_report(owner, asst):
-    assert asst.post("/api/jobs", json=JOB).status_code == 403   # assistants cannot set density
-    jid = asst.post("/api/jobs", json={k: v for k, v in JOB.items() if k != "density"}).json()["id"]
+    set_defaults(owner)
+    assert asst.post("/api/jobs", json=JOB).status_code == 403   # assistants cannot set density or rates
+    jid = asst.post("/api/jobs", json=ASST_JOB).json()["id"]
     assert asst.post(f"/api/jobs/{jid}/delete", json={"reason": "x"}).status_code == 403
     assert asst.get("/api/reports/summary", params={"start": "2026-10-01", "end": "2026-11-01"}).status_code == 403
     assert asst.patch(f"/api/jobs/{jid}", json={"density": 7.9}).status_code == 403
@@ -101,7 +111,7 @@ def test_payment_flow_and_dues(owner):
     assert r.status_code == 201
     assert owner.get(f"/api/jobs/{j['id']}").json()["status"] == "PAID"
     assert owner.get("/api/dues").json()["items"] == []
-    assert owner.get("/api/jobs", params={"status": "paid"}).json()[0]["id"] == j["id"]
+    assert owner.get("/api/jobs", params={"status": "paid"}).json()["items"][0]["id"] == j["id"]
 
 
 def test_extra_cutting_and_summary(owner):

@@ -12,7 +12,8 @@ T = dict(order_date=date(2026, 10, 21), width_in=12, height_in=48, thickness_mm=
 D1 = date(2026, 10, 22)
 ORDER = dict(width_in=12, height_in=48, thickness_mm=2, pieces=2, weight_kg=10, price_per_kg=145,
              sheet_cost_per_kg=70, scrap_per_kg=33, density=7.9, order_date="2026-10-21")
-FORBIDDEN = {"profit", "margin", "sheet_cost", "sheet_cost_per_kg", "scrap_per_kg", "scrap_value", "rates_source"}
+FORBIDDEN = {"profit", "margin", "sheet_cost", "sheet_cost_per_kg", "scrap_per_kg", "scrap_value", "rates_source",
+             "excel_profit", "est_scrap_value"}
 
 
 def job(s, u, name="Test Customer A", **kw):
@@ -144,7 +145,7 @@ def test_detail_api_shape_and_assistant_masking(api_owner, api_asst):
         assert [o["id"] for o in d["open_orders"]] == [j["id"]] == [o["id"] for o in d["recent_orders"]]
         assert d["open_orders"][0]["due_paise"] == 95000
         assert [p["voided"] for p in d["payments"]] == [True, False]            # newest first, voided flagged
-        assert ("profit" in d["open_orders"][0]) is owner
+        assert ("excel_profit" in d["open_orders"][0]) is owner and "profit" not in d["open_orders"][0]
         if not owner:
             assert keys(d) & FORBIDDEN == set()
     assert api_asst.get("/api/customers/99999").status_code == 404

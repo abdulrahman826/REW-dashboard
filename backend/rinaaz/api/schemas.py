@@ -30,8 +30,8 @@ class OrderCalcIn(BaseModel):
     pieces: Pieces
     weight_kg: Kg
     price_per_kg: Price
-    sheet_cost_per_kg: Rate
-    scrap_per_kg: Rate
+    sheet_cost_per_kg: Rate | None = None     # omit BOTH -> the owner's default rates (D-6); assistants may not send
+    scrap_per_kg: Rate | None = None
     density: Density | None = None
 
 
@@ -55,6 +55,7 @@ class JobPatch(BaseModel):
     density: Density | None = None
     sheet_cost_per_kg: Rate | None = None
     scrap_per_kg: Rate | None = None
+    amount_rupees: Rupees | None = None       # extra-cutting orders only
     payment_mode_id: int | None = None
     notes: str | None = None
 

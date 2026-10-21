@@ -9,22 +9,25 @@ ORDER = dict(width_in=12, height_in=48, thickness_mm=2, pieces=2, weight_kg=10, 
 JOB = {**ORDER, "customer_name": "Test Customer A", "order_date": "2026-10-21"}
 EST = dict(pieces=2, side_a_in=9, side_b_in=88, thickness_mm=3, density=8.2, sell_per_kg=200,
            sheet_cost_per_kg=86, scrap_per_kg=33, loss_share=0.3)
-# Assistants legitimately SEND the rates (R6); responses must never contain any of these keys.
+# Responses to an assistant must never contain any of these keys (D-6/D-8). Assistants send rates only on
+# estimates (R6); on orders they are omitted (the owner's defaults apply) and sending them is a 403.
 FORBIDDEN = {"profit", "margin", "sheet_cost", "sheet_cost_per_kg", "scrap_per_kg", "scrap_value", "material_cost",
-             "margin_incl_scrap"}
+             "margin_incl_scrap", "rates_source", "excel_profit", "est_scrap_value"}
 OWNER_ONLY_ROUTES = {("POST", "/api/payments/{payment_id}/void"), ("POST", "/api/customers/{customer_id}/merge"),
                      ("GET", "/api/reports/summary"), ("GET", "/api/reports/weekly"),
                      ("GET", "/api/reports/monthly"), ("POST", "/api/jobs/{job_id}/delete"),
                      ("GET", "/api/settings"), ("PUT", "/api/settings"), ("POST", "/api/settings/thickness"),
                      ("DELETE", "/api/settings/thickness/{thickness_id}"), ("POST", "/api/settings/payment-modes"),
                      ("PATCH", "/api/settings/payment-modes/{mode_id}"), ("GET", "/api/users"), ("POST", "/api/users"),
-                     ("PATCH", "/api/users/{user_id}")}
+                     ("PATCH", "/api/users/{user_id}"), ("GET", "/api/jobs/prefill"),
+                     ("GET", "/api/jobs/{job_id}/history")}
 PASSWORDS = {"owner": "ownerpass1", "assistant": "asstpass12"}
 
 
-def no_density(body):
-    """Assistants may not send density (owner only), so their requests omit it."""
-    return {k: v for k, v in body.items() if k != "density"}
+def no_owner_fields(body):
+    """Assistants may not send density, and on orders not the rates either (owner defaults apply); estimates keep rates."""
+    drop = {"density"} if "side_a_in" in body else {"density", "sheet_cost_per_kg", "scrap_per_kg"}
+    return {k: v for k, v in body.items() if k not in drop}
 
 
 def leaked_keys(node) -> set:
@@ -43,7 +46,9 @@ def test_leak_scanner_finds_nested_keys():
 
 @pytest.fixture()
 def ids(api_owner):
-    """Data created by the owner: a job, a second job (to delete), a customer, an estimate."""
+    """Data created by the owner: a job, a second job (to delete), a customer, an estimate. Default rates are set so
+    assistants can create orders."""
+    api_owner.put("/api/settings", json={"default_sheet_cost_per_kg": 70, "default_scrap_per_kg": 33})
     job = api_owner.post("/api/jobs", json=JOB).json()
     doomed = api_owner.post("/api/jobs", json=JOB).json()
     est = api_owner.post("/api/estimates", json={**EST, "customer_name": "Test Customer A"}).json()
@@ -83,6 +88,8 @@ def routes(ids, role="owner"):
         ("POST", "/api/jobs/extra", {"json": {"customer_name": "Test Customer A", "amount_rupees": 300}}),
         ("GET", "/api/jobs", {}),
         ("GET", "/api/jobs/{job_id}", {}),
+        ("GET", "/api/jobs/prefill", {}),
+        ("GET", "/api/jobs/{job_id}/history", {}),
         ("PATCH", "/api/jobs/{job_id}", {"json": {"weight_kg": 9.5}}),
         ("POST", "/api/payments", {"json": {"customer_id": c, "amount_rupees": 100}}),
         ("GET", "/api/payments", {}),
@@ -129,7 +136,7 @@ def test_anonymous_gets_401_on_every_route_but_login(api_app, ids):
 def test_assistant_matrix(api_asst, api_owner, ids):
     bad, ok = [], 0
     for method, tpl, path, kw in routes(ids, "assistant"):
-        r = api_asst.request(method, path, **({**kw, "json": no_density(kw["json"])} if "json" in kw else kw))
+        r = api_asst.request(method, path, **({**kw, "json": no_owner_fields(kw["json"])} if "json" in kw else kw))
         if (method, tpl) in OWNER_ONLY_ROUTES:
             if r.status_code != 403:
                 bad.append((method, path, r.status_code))
@@ -163,7 +170,8 @@ def test_owner_can_use_every_route(api_owner, ids):
 def test_owner_still_sees_costs(api_owner, ids):
     job = api_owner.get(f"/api/jobs/{ids['job_id']}").json()
     est = api_owner.get(f"/api/estimates/{ids['estimate_id']}").json()
-    assert {"profit", "sheet_cost", "scrap_value"} <= job.keys()
+    assert {"excel_profit", "margin", "sheet_cost", "est_scrap_value", "rates_source"} <= job.keys()
+    assert "profit" not in job and "scrap_value" not in job
     assert {"sheet_cost_per_kg", "scrap_per_kg"} <= est["inputs"].keys()
     assert {"material_cost", "margin", "scrap_value", "margin_incl_scrap"} <= est["results"].keys()
     assert {"material_cost", "margin"} <= api_owner.post("/api/calc/estimate", json=EST).json().keys()
@@ -173,12 +181,12 @@ def test_assistant_responses_never_leak_costs(api_asst, ids):
     """Brief list: jobs list/get/post/patch/extra, calc order/estimate, estimate post/get, dues, customers."""
     j, e = ids["job_id"], ids["estimate_id"]
     calls = [
-        api_asst.get("/api/jobs"), api_asst.get(f"/api/jobs/{j}"), api_asst.post("/api/jobs", json=no_density(JOB)),
+        api_asst.get("/api/jobs"), api_asst.get(f"/api/jobs/{j}"), api_asst.post("/api/jobs", json=no_owner_fields(JOB)),
         api_asst.patch(f"/api/jobs/{j}", json={"weight_kg": 9.5}),
         api_asst.post("/api/jobs/extra", json={"customer_name": "Test Customer A", "amount_rupees": 300}),
-        api_asst.post("/api/calc/order", json=no_density(ORDER)),
-        api_asst.post("/api/calc/estimate", json=no_density(EST)),
-        api_asst.post("/api/estimates", json=no_density(EST)), api_asst.get(f"/api/estimates/{e}"),
+        api_asst.post("/api/calc/order", json=no_owner_fields(ORDER)),
+        api_asst.post("/api/calc/estimate", json=no_owner_fields(EST)),
+        api_asst.post("/api/estimates", json=no_owner_fields(EST)), api_asst.get(f"/api/estimates/{e}"),
         api_asst.get("/api/dues"), api_asst.get("/api/customers"),
     ]
     for r in calls:
@@ -187,7 +195,7 @@ def test_assistant_responses_never_leak_costs(api_asst, ids):
 
 
 def test_assistant_estimate_masking_keeps_non_cost_fields(api_asst, ids):
-    r = api_asst.post("/api/calc/estimate", json=no_density(EST)).json()
+    r = api_asst.post("/api/calc/estimate", json=no_owner_fields(EST)).json()
     assert {"total_weight_kg", "usable_weight_kg", "loss_weight_kg", "sell_value"} <= r.keys()
     saved = api_asst.get(f"/api/estimates/{ids['estimate_id']}").json()
     assert saved["inputs"]["sell_per_kg"] and saved["results"]["sell_value"]
@@ -244,5 +252,5 @@ def test_tampered_session_cookie_is_rejected(api_app, api_owner):
 @pytest.mark.parametrize("patch", [{"pieces": 0}, {"price_per_kg": -145}, {"customer_name": "   "}])
 def test_invalid_order_returns_422_and_creates_nothing(api_owner, patch):
     assert api_owner.post("/api/jobs", json={**JOB, **patch}).status_code == 422
-    assert api_owner.get("/api/jobs").json() == []
+    assert api_owner.get("/api/jobs").json() == {"items": [], "total": 0}
     assert api_owner.get("/api/customers").json() == {"items": [], "total": 0}

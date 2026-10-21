@@ -55,6 +55,15 @@ def guarded(fn):
         raise HTTPException(422, "number out of range")
 
 
+OWNER_ORDER_FIELDS = ("sheet_cost_per_kg", "scrap_per_kg", "density")
+
+
+def assistant_no_owner_fields(user: User, body) -> None:
+    """Assistants never type rates or density on orders (D-6): any of them present -> 403."""
+    if user.role != "owner" and any(getattr(body, f, None) is not None for f in OWNER_ORDER_FIELDS):
+        raise HTTPException(403, "owner only")
+
+
 def assistant_no_density(user: User, body) -> None:
     if user.role != "owner" and body.density is not None:
         raise HTTPException(403, "owner only")
