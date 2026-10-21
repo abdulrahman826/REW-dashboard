@@ -200,6 +200,7 @@ def update_job(s: Session, user: User, job_id: int, **changes) -> Job:
     _apply_figures(job, figures)
     job.updated_at = datetime.now(timezone.utc)
     audit(s, user, "job", job.id, "update", before=before, after=snapshot(job, JOB_FIELDS))
+    trim_overpaid(s, user, job)
     return job
 
 
@@ -228,4 +229,5 @@ def save_estimate(s: Session, user: User, *, customer_name: str | None, **inputs
 
 # Payment logic lives in rinaaz.payments; re-exported so existing callers keep working (bottom import: cycle).
 from rinaaz.payments import (add_payment, apply_credit, customer_balance, detach_job_payments, dues,  # noqa: E402,F401
-                             job_status, list_payments, paid_paise, settle_oldest_first, void_payment)
+                             job_status, list_payments, paid_paise, settle_oldest_first, trim_overpaid,
+                             void_payment)

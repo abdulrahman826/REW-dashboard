@@ -5,7 +5,7 @@ credit. Outstanding (sum of owed) and credit (sum of unlinked) are never netted.
 `services` re-exports the public names; it is imported at the bottom to break the import cycle."""
 from datetime import date, datetime, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from rinaaz.models import Customer, Job, Payment, User
@@ -13,6 +13,13 @@ from rinaaz.models import Customer, Job, Payment, User
 PAYMENT_FIELDS = ["customer_id", "job_id", "paid_on", "amount_paise", "mode_id", "note", "voided_at", "void_reason"]
 CREDIT_NOTE = "credit from overpayment"
 LIVE = Payment.voided_at.is_(None)
+
+
+def _write_lock(s: Session) -> None:
+    """Take SQLite's write lock BEFORE reading the figures that decide how much money moves.
+    ponytail: serialises money writes on the single SQLite writer (a double-clicked "Apply credit" would otherwise
+    read the same credit twice); concurrent callers wait on the busy timeout. Per-customer locks if throughput matters."""
+    s.execute(text("UPDATE meta SET value=value WHERE key='schema_version'"))
 
 
 def _snap(p: Payment) -> dict:
@@ -79,7 +86,8 @@ def customer_balance(s: Session, customer_id: int) -> dict:
 
 
 def dues(s: Session, limit: int = 50, offset: int = 0) -> dict:
-    """Customers with outstanding > 0, biggest first. Totals cover every such customer, not just the page."""
+    """Customers with outstanding > 0, biggest first. total/total_outstanding cover every such customer, not just
+    the page; total_credit is the credit held for ALL customers (money held on their behalf)."""
     paid = (select(Payment.job_id.label("job_id"), func.sum(Payment.amount_paise).label("paid"))
             .where(LIVE, Payment.job_id.is_not(None)).group_by(Payment.job_id).subquery())
     owed = Job.amount_paise - func.coalesce(paid.c.paid, 0)
@@ -96,8 +104,8 @@ def dues(s: Session, limit: int = 50, offset: int = 0) -> dict:
             .outerjoin(credit, credit.c.customer_id == per_customer.c.customer_id))
     page = s.execute(base.order_by(per_customer.c.outstanding.desc(), Customer.name).limit(limit).offset(offset)).all()
     sub = base.subquery()
-    total, out, cred = s.execute(select(func.count(), func.coalesce(func.sum(sub.c.outstanding), 0),
-                                        func.coalesce(func.sum(sub.c.credit), 0))).one()
+    total, out = s.execute(select(func.count(), func.coalesce(func.sum(sub.c.outstanding), 0))).one()
+    cred = s.scalar(select(func.coalesce(func.sum(Payment.amount_paise), 0)).where(LIVE, Payment.job_id.is_(None)))
     return {"items": [{"customer_id": r.customer_id, "name": r.name, "phone": r.phone,
                        "outstanding_paise": r.outstanding, "credit_paise": r.credit,
                        "oldest_due_date": r.oldest, "open_orders": r.open_orders} for r in page],
@@ -109,6 +117,7 @@ def add_payment(s: Session, user: User, *, customer_id: int, paid_on: date, amou
                 job_id: int | None = None, mode_id: int | None = None, note: str | None = None) -> list[Payment]:
     """With job_id the linked part is min(amount, owed); the excess (or all of it) becomes a credit row."""
     amount = _positive_rupees(amount_rupees)
+    _write_lock(s)
     if s.get(Customer, customer_id) is None:
         raise svc.NotFound(f"customer {customer_id}")
     svc.check_mode(s, mode_id)
@@ -123,19 +132,20 @@ def add_payment(s: Session, user: User, *, customer_id: int, paid_on: date, amou
     if linked:
         made.append(_new(s, user, job_id=job_id, amount_paise=linked, note=note, **common))
     if amount > linked:
-        made.append(_new(s, user, job_id=None, amount_paise=amount - linked,
-                         note=CREDIT_NOTE if job_id is not None else note, **common))
+        credit_note = note if job_id is None else (CREDIT_NOTE if linked or not note else f"{CREDIT_NOTE} | {note}")
+        made.append(_new(s, user, job_id=None, amount_paise=amount - linked, note=credit_note, **common))
     return made
 
 
 def settle_oldest_first(s: Session, user: User, *, customer_id: int, paid_on: date, amount_rupees: int,
-                        mode_id: int | None = None) -> list[Payment]:
+                        mode_id: int | None = None, note: str | None = None) -> list[Payment]:
     """Apply a customer payment to the oldest open orders; any remainder is kept as unallocated credit."""
     remaining = _positive_rupees(amount_rupees)
+    _write_lock(s)
     if s.get(Customer, customer_id) is None:
         raise svc.NotFound(f"customer {customer_id}")
     svc.check_mode(s, mode_id)
-    common = dict(customer_id=customer_id, paid_on=paid_on, mode_id=mode_id, note=None)
+    common = dict(customer_id=customer_id, paid_on=paid_on, mode_id=mode_id, note=note)
     made = []
     for job, owed in _open_orders(s, customer_id):
         if remaining <= 0:
@@ -144,7 +154,7 @@ def settle_oldest_first(s: Session, user: User, *, customer_id: int, paid_on: da
         made.append(_new(s, user, job_id=job.id, amount_paise=part, **common))
         remaining -= part
     if remaining > 0:
-        made.append(_new(s, user, job_id=None, amount_paise=remaining, **{**common, "note": "unallocated credit"}))
+        made.append(_new(s, user, job_id=None, amount_paise=remaining, **{**common, "note": note or "unallocated credit"}))
     return made
 
 
@@ -152,6 +162,7 @@ def void_payment(s: Session, user: User, payment_id: int, reason: str) -> Paymen
     reason = (reason or "").strip()
     if not reason:
         raise ValueError("a reason is required")
+    _write_lock(s)
     p = s.get(Payment, payment_id)
     if p is None:
         raise svc.NotFound(f"payment {payment_id}")
@@ -166,6 +177,7 @@ def void_payment(s: Session, user: User, payment_id: int, reason: str) -> Paymen
 def apply_credit(s: Session, user: User, customer_id: int) -> list[Payment]:
     """Move the customer's credit (oldest first) onto their oldest open orders. A credit row that fits moves whole
     (job_id set); one that is too big is split (reduced, plus a new linked row). Total collected never changes."""
+    _write_lock(s)
     if s.get(Customer, customer_id) is None:
         raise svc.NotFound(f"customer {customer_id}")
     credits = list(s.scalars(select(Payment).where(LIVE, Payment.customer_id == customer_id, Payment.job_id.is_(None))
@@ -175,8 +187,9 @@ def apply_credit(s: Session, user: User, customer_id: int) -> list[Payment]:
         while owed > 0 and credits:
             c = credits[0]
             before = _snap(c)
+            tag = f"applied to order #{job.order_no}"
             if c.amount_paise <= owed:
-                c.job_id = job.id
+                c.job_id, c.note = job.id, f"{c.note} | {tag}" if c.note else tag
                 svc.audit(s, user, "payment", c.id, "update", before=before, after=_snap(c))
                 made.append(credits.pop(0))
                 owed -= c.amount_paise
@@ -184,7 +197,7 @@ def apply_credit(s: Session, user: User, customer_id: int) -> list[Payment]:
                 c.amount_paise -= owed
                 svc.audit(s, user, "payment", c.id, "update", before=before, after=_snap(c))
                 new = Payment(customer_id=customer_id, job_id=job.id, paid_on=c.paid_on, amount_paise=owed,
-                              mode_id=c.mode_id, note=c.note, created_by=c.created_by)
+                              mode_id=c.mode_id, note=f"{c.note} | {tag}" if c.note else tag, created_by=c.created_by)
                 s.add(new)
                 s.flush()
                 svc.audit(s, user, "payment", new.id, "create", after=_snap(new))
@@ -195,11 +208,38 @@ def apply_credit(s: Session, user: User, customer_id: int) -> list[Payment]:
 
 def detach_job_payments(s: Session, user: User, job: Job) -> None:
     """Deleting an order keeps its cash: non-voided payments become customer credit (D-4)."""
+    _write_lock(s)
     tag = f"order #{job.order_no} deleted"
     for p in s.scalars(select(Payment).where(LIVE, Payment.job_id == job.id).order_by(Payment.id)):
         before = _snap(p)
         p.job_id, p.note = None, f"{p.note}; {tag}" if p.note else tag
         svc.audit(s, user, "payment", p.id, "detach", before=before, after=_snap(p))
+
+
+def trim_overpaid(s: Session, user: User, job: Job) -> None:
+    """After an order's amount is lowered, cash above the new amount becomes credit (collected total unchanged).
+    Walks the order's live payments newest first: a row that fits in the excess is detached whole, a bigger row is
+    reduced and a new credit row holds the excess."""
+    _write_lock(s)
+    excess = paid_paise(s, job.id) - job.amount_paise
+    if excess <= 0:
+        return
+    tag = f"credit from lowered order #{job.order_no}"
+    for p in s.scalars(select(Payment).where(LIVE, Payment.job_id == job.id)
+                       .order_by(Payment.paid_on.desc(), Payment.id.desc())).all():
+        if excess <= 0:
+            break
+        before = _snap(p)
+        if p.amount_paise <= excess:
+            excess -= p.amount_paise
+            p.job_id, p.note = None, f"{p.note} | {tag}" if p.note else tag
+            svc.audit(s, user, "payment", p.id, "detach", before=before, after=_snap(p))
+        else:
+            p.amount_paise -= excess
+            svc.audit(s, user, "payment", p.id, "update", before=before, after=_snap(p))
+            _new(s, user, customer_id=p.customer_id, job_id=None, paid_on=p.paid_on, amount_paise=excess,
+                 mode_id=p.mode_id, note=tag)
+            excess = 0
 
 
 def list_payments(s: Session, *, customer_id: int | None = None, job_id: int | None = None, start: date | None = None,

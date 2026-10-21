@@ -1,11 +1,14 @@
 """Payments v2 (D-2..D-5): capped payments + credit, apply-credit, void, detach on delete, dues totals."""
+import sqlite3
+import threading
 from datetime import date, datetime
 
 import pytest
 from sqlalchemy import func, select
 
 from rinaaz import payments as pay_mod, reports, services as svc, settings_store as ss
-from rinaaz.models import AuditLog, Payment
+from rinaaz.db import init_db, make_engine, make_session_factory
+from rinaaz.models import AuditLog, Payment, User
 
 T1 = dict(customer_name="Test Customer A", order_date=date(2026, 10, 21), width_in=12, height_in=48, thickness_mm=2,
           pieces=2, weight_kg=10, price_per_kg=145, sheet_cost_per_kg=70, scrap_per_kg=33, density="7.9")   # Rs 1450
@@ -132,6 +135,8 @@ def test_apply_credit_splits_across_two_orders_with_exact_paise(session, user):
     # A (1450): split c1 -> new linked 145000, c1 keeps 55000. B (1450): c1's 55000 moves whole, then split c2.
     assert [(p.job_id, p.amount_paise, p.paid_on, p.mode_id) for p in made] == [
         (a.id, 145000, D1, 1), (b.id, 55000, D1, 1), (b.id, 90000, D2, 2)]
+    assert [p.note for p in made] == ["applied to order #1", "applied to order #2", "applied to order #2"]
+    assert c2.note is None                                           # the leftover credit keeps its own note
     assert (c1.job_id, c1.amount_paise) == (b.id, 55000) and c1 in made
     assert (c2.job_id, c2.amount_paise) == (None, 10000)
     assert svc.job_status(session, a) == svc.job_status(session, b) == "PAID"
@@ -294,7 +299,8 @@ def test_dues_shape_totals_and_paging(session, user):
     credit_only(session, user, paid, 999)                                 # credit but nothing owed: not listed
     d = svc.dues(session)
     assert set(d) == {"items", "total", "total_outstanding_paise", "total_credit_paise"}
-    assert (d["total"], d["total_outstanding_paise"], d["total_credit_paise"]) == (2, 240000 + 145000, 30000)
+    # total_credit is the credit held for ALL customers (B's 300 + C's 999), not just the listed ones
+    assert (d["total"], d["total_outstanding_paise"], d["total_credit_paise"]) == (2, 240000 + 145000, 129900)
     assert d["items"][0] == {"customer_id": a1.customer_id, "name": "Test Customer A", "phone": None,
                              "outstanding_paise": 240000, "credit_paise": 0,
                              "oldest_due_date": date(2026, 10, 1), "open_orders": 2}
@@ -508,10 +514,12 @@ def test_dues_endpoint_shape_totals_and_limits(owner, asst):
     a, b = mkjob(owner, order_date="2026-10-01"), mkjob(owner, customer_name="Test Customer B")
     mkjob(owner, order_date="2026-10-03")
     owner.post("/api/payments", json={"customer_id": a["customer_id"], "job_id": a["id"], "amount_rupees": 2000})
+    paid = mkjob(owner, customer_name="Test Customer C", paid=True)
+    owner.post("/api/payments", json={"customer_id": paid["customer_id"], "amount_rupees": 100})   # credit, owes nothing
     for client in (owner, asst):
         d = client.get("/api/dues").json()
         assert set(d) == {"items", "total", "total_outstanding_paise", "total_credit_paise"}
-        assert (d["total"], d["total_outstanding_paise"], d["total_credit_paise"]) == (2, 145000 + 145000, 55000)
+        assert (d["total"], d["total_outstanding_paise"], d["total_credit_paise"]) == (2, 145000 + 145000, 55000 + 10000)
         assert d["items"][0] == {"customer_id": a["customer_id"], "name": "Test Customer A", "phone": None,
                                  "outstanding_paise": 145000, "credit_paise": 55000,
                                  "oldest_due_date": "2026-10-03", "open_orders": 1}
@@ -541,8 +549,8 @@ def test_job_out_has_paid_and_due_for_every_role_in_lists(owner, asst):
 
 def test_job_list_uses_a_constant_number_of_payment_queries(owner, api_app):
     from sqlalchemy import event
-    for _ in range(6):
-        j = mkjob(owner)
+    for n in range(6):
+        j = mkjob(owner, customer_name=f"Test Customer {n % 3}")
         owner.post("/api/payments", json={"customer_id": j["customer_id"], "job_id": j["id"], "amount_rupees": 100})
     seen = []
     engine = api_app.state.engine
@@ -553,6 +561,7 @@ def test_job_list_uses_a_constant_number_of_payment_queries(owner, api_app):
     finally:
         event.remove(engine, "before_cursor_execute", hook)
     assert sum("FROM payments" in q for q in seen) == 1
+    assert sum("FROM customers" in q for q in seen) == 1          # names for 3 customers come from one query
 
 
 def test_delete_order_detaches_payments_via_api(owner):
@@ -594,3 +603,180 @@ def test_assistant_payloads_carry_no_owner_only_keys(owner, asst):
         assert r.status_code < 300, (r.request.url, r.text)
         assert keys(r.json()) & OWNER_ONLY == set(), (str(r.request.url), keys(r.json()) & OWNER_ONLY)
     assert owner.get("/api/payments").json()["total"] >= 2
+
+
+# ======================= review fixes =======================
+# ---------- write lock ----------
+def test_write_lock_blocks_a_second_writer(engine):
+    with make_session_factory(engine)() as s1:
+        pay_mod._write_lock(s1)
+        other = sqlite3.connect(engine.url.database, timeout=0.2)
+        try:
+            with pytest.raises(sqlite3.OperationalError, match="locked"):
+                other.execute("UPDATE meta SET value=value WHERE key='schema_version'")
+        finally:
+            other.close()
+        s1.rollback()
+    other = sqlite3.connect(engine.url.database, timeout=0.2)    # released again after rollback
+    other.execute("UPDATE meta SET value=value WHERE key='schema_version'")
+    other.rollback()
+    other.close()
+
+
+def test_concurrent_apply_credit_never_double_applies(tmp_path):
+    eng = make_engine(f"sqlite:///{tmp_path / 'race.db'}")
+    init_db(eng)
+    factory = make_session_factory(eng)
+    with factory() as s:
+        u = User(username="owner", password_hash="x", role="owner")
+        s.add(u)
+        s.flush()
+        uid, customers = u.id, []
+        for n in range(8):
+            j = job(s, u, customer_name=f"Test Customer {n}")
+            job(s, u, customer_name=f"Test Customer {n}")                    # owes 2 x 1450
+            credit_only(s, u, j, 2000, D1)
+            credit_only(s, u, j, 1000, D2)                                   # holds 3000 credit
+            customers.append(j.customer_id)
+        s.commit()
+
+    def worker(cid, barrier, errors):
+        with factory() as s:
+            me = s.get(User, uid)
+            barrier.wait()
+            try:
+                svc.apply_credit(s, me, cid)
+                s.commit()
+            except Exception as exc:   # noqa: BLE001 - reported by the test
+                s.rollback()
+                errors.append(exc)
+
+    for cid in customers:
+        barrier, errors = threading.Barrier(2), []
+        threads = [threading.Thread(target=worker, args=(cid, barrier, errors)) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert errors == []
+    with factory() as s:
+        me = s.get(User, uid)
+        for cid in customers:
+            bal = svc.customer_balance(s, cid)
+            assert (bal["collected_paise"], bal["credit_paise"], bal["outstanding_paise"]) == (300000, 10000, 0)
+            ids = [j for (j,) in s.execute(select(Payment.job_id).where(Payment.customer_id == cid,
+                                                                       Payment.job_id.is_not(None)))]
+            assert max(pay_mod.paid_by_job(s, ids).values()) <= 145000
+            assert svc.apply_credit(s, me, cid) == []                        # a second round is a no-op
+
+
+# ---------- lowering an order trims overpaid cash into credit ----------
+def test_lowering_an_order_turns_the_overpaid_part_into_credit(session, user):
+    j = job(session, user, paid=True)
+    audits = len(payment_audits(session))
+    svc.update_job(session, user, j.id, weight_kg="9.5")                     # 1450 -> 1378
+    assert j.amount_paise == 137800
+    bal = svc.customer_balance(session, j.customer_id)
+    assert bal == {"invoiced_paise": 137800, "collected_paise": 145000, "outstanding_paise": 0, "credit_paise": 7200}
+    assert svc.job_status(session, j) == "PAID" and svc.paid_paise(session, j.id) == 137800
+    linked, credit = rows(session, j.customer_id)
+    assert (linked.job_id, linked.amount_paise) == (j.id, 137800)
+    assert (credit.job_id, credit.amount_paise, credit.note) == (None, 7200, "credit from lowered order #1")
+    assert (credit.paid_on, credit.mode_id) == (linked.paid_on, linked.mode_id)
+    assert [(a.action, a.entity_id) for a in payment_audits(session)[audits:]] == [
+        ("update", linked.id), ("create", credit.id)]
+    nxt = job(session, user)
+    bal = svc.customer_balance(session, j.customer_id)
+    assert (bal["outstanding_paise"], bal["credit_paise"]) == (145000, 7200)
+    assert [(p.job_id, p.amount_paise) for p in svc.apply_credit(session, user, j.customer_id)] == [(nxt.id, 7200)]
+
+
+def test_trim_walks_rows_newest_first(session, user):
+    j = job(session, user)
+    old = pay(session, user, j, 1000, paid_on=D1)[0]
+    new = pay(session, user, j, 450, paid_on=D2)[0]
+    svc.update_job(session, user, j.id, weight_kg="1")                       # 1450 -> 145; excess 1305
+    assert (j.amount_paise, new.job_id, new.amount_paise) == (14500, None, 45000)   # newest row fits: detached whole
+    assert (old.job_id, old.amount_paise) == (j.id, 14500)                          # next row reduced
+    extra = [p for p in rows(session, j.customer_id) if p.id not in (old.id, new.id)]
+    assert [(p.job_id, p.amount_paise, p.paid_on) for p in extra] == [(None, 85500, D1)]
+    bal = svc.customer_balance(session, j.customer_id)
+    assert (bal["collected_paise"], bal["credit_paise"], bal["outstanding_paise"]) == (145000, 130500, 0)
+
+
+def test_no_trim_when_amount_rises_or_order_is_not_overpaid(session, user):
+    j = job(session, user)
+    pay(session, user, j, 500)
+    audits = len(payment_audits(session))
+    svc.update_job(session, user, j.id, weight_kg="9.5")
+    svc.update_job(session, user, j.id, weight_kg="11")
+    assert len(payment_audits(session)) == audits
+    assert svc.customer_balance(session, j.customer_id)["credit_paise"] == 0
+
+
+def test_lowering_an_order_via_api_creates_credit(owner):
+    j = mkjob(owner, paid=True)
+    r = owner.patch(f"/api/jobs/{j['id']}", json={"weight_kg": 9.5}).json()
+    assert (r["paid_paise"], r["due_paise"], r["status"]) == (137800, 0, "PAID")
+    items = owner.get("/api/payments", params={"customer_id": j["customer_id"]}).json()["items"]
+    assert sorted((p["job_id"], p["amount_paise"]) for p in items if p["job_id"] is None) == [(None, 7200)]
+
+
+# ---------- notes ----------
+def test_all_credit_payment_keeps_the_typed_note(session, user):
+    j = job(session, user, paid=True)
+    made = pay(session, user, j, 100, note="thanks")
+    assert [(p.job_id, p.note) for p in made] == [(None, "credit from overpayment | thanks")]
+    made = pay(session, user, j, 100)
+    assert made[0].note == "credit from overpayment"
+
+
+def test_settle_passes_the_note_to_every_row(session, user):
+    a = job(session, user)
+    made = svc.settle_oldest_first(session, user, customer_id=a.customer_id, paid_on=D1, amount_rupees=2000,
+                                   note="cheque 12")
+    assert [(p.job_id, p.amount_paise, p.note) for p in made] == [(a.id, 145000, "cheque 12"),
+                                                                  (None, 55000, "cheque 12")]
+    made = svc.settle_oldest_first(session, user, customer_id=a.customer_id, paid_on=D1, amount_rupees=10)
+    assert made[0].note == "unallocated credit"
+
+
+def test_post_payment_without_job_keeps_note(owner):
+    j = mkjob(owner)
+    r = owner.post("/api/payments", json={"customer_id": j["customer_id"], "amount_rupees": 2000, "note": "  cheque 12 "})
+    assert [(p["amount_paise"], p["note"]) for p in r.json()["payments"]] == [(145000, "cheque 12"), (55000, "cheque 12")]
+
+
+# ---------- request validation ----------
+def test_reason_and_note_are_trimmed_and_bounded(owner):
+    j = mkjob(owner)
+    base = {"customer_id": j["customer_id"], "job_id": j["id"], "amount_rupees": 10}
+    assert owner.post("/api/payments", json={**base, "note": "x" * 501}).status_code == 422
+    assert owner.post("/api/payments", json={**base, "note": ""}).json()["payments"][0]["note"] is None
+    assert owner.post("/api/payments", json={**base, "note": None}).status_code == 201
+    pid = owner.post("/api/payments", json={**base, "note": "x" * 500}).json()["payments"][0]["id"]
+    assert owner.post(f"/api/payments/{pid}/void", json={"reason": "x" * 501}).status_code == 422
+    assert owner.post(f"/api/payments/{pid}/void", json={"reason": ""}).status_code == 422
+    r = owner.post(f"/api/payments/{pid}/void", json={"reason": "  typo  "})
+    assert r.status_code == 200 and r.json()["void_reason"] == "typo"
+
+
+# ---------- more dues cases ----------
+def test_dues_counts_an_order_with_several_payments_once(session, user):
+    j = job(session, user)
+    for rupees in (300, 200, 100):
+        pay(session, user, j, rupees)
+    d = svc.dues(session)
+    assert (d["total"], d["total_outstanding_paise"]) == (1, 85000)
+    assert (d["items"][0]["outstanding_paise"], d["items"][0]["open_orders"]) == (85000, 1)
+
+
+def test_dues_credit_ignores_voided_credit_rows(session, user):
+    j = job(session, user)
+    kept = credit_only(session, user, j, 300)[0]
+    gone = credit_only(session, user, j, 700)[0]
+    svc.void_payment(session, user, gone.id, "typo")
+    d = svc.dues(session)
+    assert (d["items"][0]["credit_paise"], d["total_credit_paise"]) == (30000, 30000)
+    svc.void_payment(session, user, kept.id, "typo")
+    assert svc.dues(session)["total_credit_paise"] == 0

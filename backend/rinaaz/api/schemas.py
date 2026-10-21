@@ -3,7 +3,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 Inches = Annotated[Decimal, Field(gt=0, le=10_000)]
 Mm = Annotated[Decimal, Field(gt=0, le=1_000)]
@@ -13,6 +13,8 @@ Price = Annotated[Decimal, Field(gt=0, le=1_000_000)]       # per-kg selling pri
 Density = Annotated[Decimal, Field(gt=0, le=100)]
 Pieces = Annotated[int, Field(ge=1, le=1_000_000)]
 Rupees = Annotated[int, Field(ge=1, le=100_000_000)]
+Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 
 
 # ---------- request models ----------
@@ -85,11 +87,11 @@ class PaymentIn(BaseModel):
     paid_on: date | None = None
     mode_id: int | None = None
     job_id: int | None = None   # omit to settle oldest orders first
-    note: str | None = None
+    note: Note | None = None
 
 
 class VoidIn(BaseModel):
-    reason: str
+    reason: Reason
 
 
 class DeleteIn(BaseModel):

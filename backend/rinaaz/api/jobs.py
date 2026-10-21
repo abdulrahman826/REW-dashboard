@@ -8,7 +8,7 @@ from rinaaz import services as svc
 from rinaaz.api.deps import DB, Me, Owner, assistant_no_density, guarded
 from rinaaz.api.schemas import DeleteIn, ExtraIn, JobIn, JobPatch
 from rinaaz.api.serializers import job_out
-from rinaaz.models import Job
+from rinaaz.models import Customer, Job
 from rinaaz.payments import paid_by_job
 
 router = APIRouter()
@@ -41,7 +41,9 @@ def list_jobs(user: Me, s: DB, start: date | None = None, end: date | None = Non
         stmt = stmt.where(Job.customer_id == customer_id)
     jobs = list(s.scalars(stmt))
     paid = paid_by_job(s, [j.id for j in jobs])
-    rows = [job_out(s, j, user, paid.get(j.id, 0)) for j in jobs]
+    ids = {j.customer_id for j in jobs}
+    names = dict(s.execute(select(Customer.id, Customer.name).where(Customer.id.in_(ids))).all()) if ids else {}
+    rows = [job_out(s, j, user, paid.get(j.id, 0), names[j.customer_id]) for j in jobs]
     if status:
         rows = [r for r in rows if r["status"] == status.upper()]
     return rows[:limit]

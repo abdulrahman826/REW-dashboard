@@ -6,13 +6,13 @@ from rinaaz import services as svc
 from rinaaz.models import Customer, Job, PaymentMode, Payment, User
 
 
-def job_out(s: Session, job: Job, user: User, paid: int | None = None) -> dict:
-    """`paid` = linked non-voided paise; lists pass it from one grouped query (payments.paid_by_job)."""
+def job_out(s: Session, job: Job, user: User, paid: int | None = None, customer: str | None = None) -> dict:
+    """`paid` (linked non-voided paise) and `customer` (name) let lists pass values from one grouped query each."""
     if paid is None:
         paid = svc.paid_paise(s, job.id)
     out = {
         "id": job.id, "order_no": job.order_no, "kind": job.kind, "customer_id": job.customer_id,
-        "customer": s.get(Customer, job.customer_id).name, "order_date": job.order_date,
+        "customer": customer if customer is not None else s.get(Customer, job.customer_id).name, "order_date": job.order_date,
         "width_in": job.width_in, "height_in": job.height_in, "thickness_mm": job.thickness_mm,
         "pieces": job.pieces, "weight_kg": job.weight_kg, "price_per_kg": job.price_per_kg,
         "density": job.density, "amount_rupees": job.amount_paise // 100,

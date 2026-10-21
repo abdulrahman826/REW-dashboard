@@ -59,7 +59,7 @@ Session lifetime: `RINAAZ_SESSION_HOURS` (default 12), absolute from login; afte
 | `POST /payments` `{customer_id, amount_rupees, paid_on?, mode_id?, job_id?, note?}` | user | with `job_id`: capped at what the order owes, excess becomes credit (D-3); without: settles oldest open orders first, remainder credit -> `{payments:[payment_out], credit_created_paise}` |
 | `GET /payments?customer_id&job_id&start&end&include_voided&limit&offset` | user | `{items,total}` newest first |
 | `POST /payments/{id}/void` `{reason}` | owner | D-5 |
-| `GET /dues?limit&offset` | user | `{items:[{customer_id,name,phone,outstanding_paise,credit_paise,oldest_due_date,open_orders}], total, total_outstanding_paise, total_credit_paise}` customers with outstanding > 0 |
+| `GET /dues?limit&offset` | user | `{items:[{customer_id,name,phone,outstanding_paise,credit_paise,oldest_due_date,open_orders}], total, total_outstanding_paise, total_credit_paise}` `items` are customers with outstanding > 0 (`total`, `total_outstanding_paise` cover all of them); `total_credit_paise` is the credit held for **all** customers |
 
 ## Estimates
 | Method Path | Role | Notes |

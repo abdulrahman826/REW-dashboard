@@ -17,13 +17,15 @@ Offset = Annotated[int, Query(ge=0)]
 @router.post("/payments", status_code=201)
 def pay(body: PaymentIn, user: Me, s: DB):
     when = body.paid_on or date.today()
+    note = body.note or None
     if body.job_id is not None:
         made = guarded(lambda: svc.add_payment(s, user, customer_id=body.customer_id, job_id=body.job_id,
                                                paid_on=when, amount_rupees=body.amount_rupees,
-                                               mode_id=body.mode_id, note=body.note))
+                                               mode_id=body.mode_id, note=note))
     else:
         made = guarded(lambda: svc.settle_oldest_first(s, user, customer_id=body.customer_id, paid_on=when,
-                                                       amount_rupees=body.amount_rupees, mode_id=body.mode_id))
+                                                       amount_rupees=body.amount_rupees, mode_id=body.mode_id,
+                                                       note=note))
     return {"payments": payments_out(s, made),
             "credit_created_paise": sum(p.amount_paise for p in made if p.job_id is None)}
 
