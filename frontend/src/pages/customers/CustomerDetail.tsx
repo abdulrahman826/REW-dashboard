@@ -118,7 +118,11 @@ function CustomerView({ customerId }: { customerId: number }) {
     <>
       <PageHeader
         title={c.name}
-        subtitle={<Link to="/customers">All customers</Link>}
+        subtitle={
+          <Link className="back-link" to="/customers">
+            All customers
+          </Link>
+        }
         actions={
           merged ? null : (
             <>

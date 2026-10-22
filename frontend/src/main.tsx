@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { RouterProvider, createBrowserRouter } from 'react-router-dom';
 import { NetworkError } from './api/client';
 import App from './App';
 import { AuthProvider } from './auth/AuthContext';
@@ -21,16 +21,36 @@ const queryClient = new QueryClient({
   },
 });
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+// A data router (not <BrowserRouter>) so forms can ask "leave without saving?" (useBlocker). The one splat route
+// renders the whole app, whose own <Routes> do the real matching.
+const router = createBrowserRouter(
+  [
+    {
+      path: '*',
+      element: (
         <ToastProvider>
           <AuthProvider>
             <App />
           </AuthProvider>
         </ToastProvider>
-      </BrowserRouter>
+      ),
+    },
+  ],
+  {
+    future: {
+      v7_relativeSplatPath: true,
+      v7_fetcherPersist: true,
+      v7_normalizeFormMethod: true,
+      v7_partialHydration: true,
+      v7_skipActionErrorRevalidation: true,
+    },
+  },
+);
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} future={{ v7_startTransition: true }} />
     </QueryClientProvider>
   </StrictMode>,
 );

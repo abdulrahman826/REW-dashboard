@@ -1,3 +1,4 @@
+import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import { useCustomer } from '../../api/hooks/customers';
@@ -30,6 +31,7 @@ export function statementPeriod(
  * separate figures, the open orders and the payments of the chosen period. Nothing here is owner-only.
  */
 export default function Statement() {
+  useDocumentTitle('Statement of account');
   const { id } = useParams();
   const customerId = id !== undefined && /^\d+$/.test(id) && Number(id) > 0 ? Number(id) : null;
   const [searchParams, setSearchParams] = useSearchParams();
@@ -180,7 +182,7 @@ export default function Statement() {
         </p>
 
         <h2 className="statement-heading">Open orders</h2>
-        <table className="quote-table" aria-label="Open orders">
+        <table className="quote-table" aria-label="Open orders" tabIndex={0}>
           <thead>
             <tr>
               <th scope="col">Order</th>
@@ -236,7 +238,7 @@ export default function Statement() {
           <Spinner label="Loading payments" />
         ) : (
           <>
-            <table className="quote-table" aria-label="Payments in this period">
+            <table className="quote-table" aria-label="Payments in this period" tabIndex={0}>
               <thead>
                 <tr>
                   <th scope="col">Date</th>

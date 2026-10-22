@@ -1,3 +1,4 @@
+import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useReport } from '../../api/hooks/reports';
 import { useReference } from '../../api/hooks/reference';
@@ -26,6 +27,7 @@ export function printRange(sp: URLSearchParams): ReportRange | null {
  * the same API calls and the same table components as the Reports screen.
  */
 export default function ReportPrint() {
+  useDocumentTitle('Business report');
   const [searchParams] = useSearchParams();
   const range = printRange(searchParams);
   const reference = useReference();

@@ -1233,3 +1233,53 @@ h3 {
 .audit-detail > td {
   background: var(--bg);
 }
+
+/* ---------- polish: shortcuts, touch targets, print ---------- */
+.contents {
+  display: contents;
+}
+kbd {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--muted);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 14px;
+  white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .topbar .btn-quiet:not(.menu-btn) {
+    display: none; /* the shortcuts list is for keyboards */
+  }
+}
+/* text links and small icon buttons get a 44 px hit area on phones and tablets (WCAG 2.5.5 / D-0 touch bar) */
+@media (max-width: 900px), (pointer: coarse) {
+  .topbar a,
+  .table a,
+  .table .th-sort,
+  .content > a,
+  .banner a,
+  .help-btn,
+  .row-actions a,
+  .detail-grid a,
+  .tile a,
+  .card a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .help-btn {
+    min-width: 44px;
+    border-radius: var(--radius);
+  }
+  .topbar a {
+    padding: 0 var(--space-2);
+  }
+}
+@media (max-width: 900px), (pointer: coarse) {
+  .back-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

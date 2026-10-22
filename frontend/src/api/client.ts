@@ -1,4 +1,5 @@
 /** The only place that talks to the backend. Same-origin `/api`, cookie session, JSON in and out. */
+import { createReachability } from './reachability';
 
 export const NETWORK_MESSAGE =
   'Cannot reach the server - check that the RINAAZ computer is on and you are on the shop network';
@@ -37,20 +38,20 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
   onUnauthorized = handler;
 }
 
-// ---- reachability, for the "server unreachable" banner ----
-let unreachable = false;
-const listeners = new Set<() => void>();
-function setUnreachable(value: boolean) {
-  if (unreachable === value) return;
-  unreachable = value;
-  listeners.forEach((l) => l());
-}
-export const networkStatus = {
-  subscribe(listener: () => void) {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
+// ---- reachability, for the "server unreachable" banner (two failures in a row; probes /api/health to recover) ----
+const PROBE_TIMEOUT_MS = 4_000;
+const reachability = createReachability({
+  probe: async () => {
+    await fetch('/api/health', {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+    });
   },
-  isUnreachable: () => unreachable,
+});
+export const networkStatus = {
+  subscribe: reachability.subscribe,
+  isUnreachable: reachability.isUnreachable,
 };
 
 export type Params = Record<string, string | number | boolean | null | undefined>;
@@ -134,12 +135,12 @@ async function send(
       signal: controller.signal,
     });
   } catch {
-    setUnreachable(true);
+    reachability.noteFailure();
     throw new NetworkError(timedOut);
   } finally {
     clearTimeout(timer);
   }
-  setUnreachable(false);
+  reachability.noteSuccess();
   if (!res.ok) {
     const error = await toApiError(res);
     if (res.status === 401 && path !== '/login' && opts.redirectOn401 !== false) onUnauthorized?.();

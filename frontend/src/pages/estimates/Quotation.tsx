@@ -1,3 +1,4 @@
+import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import { Link, useParams } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import { useEstimate } from '../../api/hooks/estimates';
@@ -16,6 +17,7 @@ import { estimateDate, plain, sizeText } from './estimateFormat';
  * though the owner's copy of the estimate contains them.
  */
 export default function Quotation() {
+  useDocumentTitle('Quotation');
   const { id } = useParams();
   const estimateId = id !== undefined && /^\d+$/.test(id) && Number(id) > 0 ? Number(id) : null;
   const estimate = useEstimate(estimateId);
@@ -83,7 +85,7 @@ export default function Quotation() {
           ) : null}
         </div>
 
-        <table className="quote-table">
+        <table className="quote-table" aria-label="Quoted items" tabIndex={0}>
           <thead>
             <tr>
               <th scope="col">Size</th>

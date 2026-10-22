@@ -15,6 +15,7 @@
   .banner,
   .toasts,
   .skip-link,
+  .filters,
   .pagination {
     display: none !important;
   }

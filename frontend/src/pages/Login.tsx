@@ -1,3 +1,4 @@
+import { useDocumentTitle } from '../lib/useDocumentTitle';
 import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
@@ -10,6 +11,7 @@ function safeNext(raw: string | null): string {
 }
 
 export default function Login() {
+  useDocumentTitle('Log in');
   const { user, loading, login } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();

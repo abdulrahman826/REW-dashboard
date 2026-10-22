@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import { useCreateEstimate } from '../../api/hooks/estimates';
 import { useOrderPrefill } from '../../api/hooks/orders';
@@ -14,12 +13,14 @@ import { PageHeader } from '../../components/PageHeader';
 import { Select } from '../../components/Select';
 import { Spinner } from '../../components/Spinner';
 import { useToast } from '../../components/Toast';
+import { UnsavedGuard, useLeaveNavigation } from '../../components/UnsavedGuard';
 import { EstimatePanel } from './EstimatePanel';
 import {
   FIELD_ORDER,
   blankEstimate,
   estimateCreate,
   estimateRequest,
+  isEstimateDirty,
   mapEstimateErrors,
   validateEstimate,
   type EstimateValues,
@@ -105,7 +106,6 @@ interface Props {
 }
 
 function EstimatorForm({ reference, isOwner, initial, rateLabel, notices }: Props) {
-  const navigate = useNavigate();
   const toast = useToast();
   const formRef = useRef<HTMLFormElement>(null);
   const [values, setValues] = useState<EstimateValues>(initial);
@@ -114,6 +114,8 @@ function EstimatorForm({ reference, isOwner, initial, rateLabel, notices }: Prop
   const [serverErrors, setServerErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const create = useCreateEstimate();
+  const { bypass, leaveTo } = useLeaveNavigation();
+  const dirty = isEstimateDirty(values, initial);
   // an assistant's estimates use the owner's default rates; until they exist the API refuses (422)
   const blocked = !isOwner && !reference.rates_configured;
 
@@ -146,7 +148,7 @@ function EstimatorForm({ reference, isOwner, initial, rateLabel, notices }: Prop
     create.mutate(estimateCreate(values, isOwner), {
       onSuccess: (saved) => {
         toast.success(`Estimate #${saved.id} saved`);
-        navigate(`/estimates/${saved.id}`);
+        leaveTo(`/estimates/${saved.id}`);
       },
       onError: (error) => {
         const mapped = error instanceof ApiError ? mapEstimateErrors(error.fieldErrors) : {};
@@ -165,6 +167,7 @@ function EstimatorForm({ reference, isOwner, initial, rateLabel, notices }: Prop
 
   return (
     <>
+      <UnsavedGuard dirty={dirty} bypass={bypass} />
       <PageHeader
         title="New estimate"
         subtitle="A quote for a customer. It is not an order and nothing is billed."
@@ -339,7 +342,7 @@ function EstimatorForm({ reference, isOwner, initial, rateLabel, notices }: Prop
               type="button"
               className="btn btn-quiet"
               disabled={create.isPending}
-              onClick={() => navigate('/estimates')}
+              onClick={() => leaveTo('/estimates')}
             >
               Cancel
             </button>

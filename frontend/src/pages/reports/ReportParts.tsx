@@ -94,7 +94,7 @@ export function summaryFigures(s: ReportSummary): FigureRow[] {
 /** Print layout of the summary: one row per figure. */
 export function SummaryTable({ summary }: { summary: ReportSummary }) {
   return (
-    <table className="quote-table report-summary" aria-label="Summary">
+    <table className="quote-table report-summary" aria-label="Summary" tabIndex={0}>
       <thead>
         <tr>
           <th scope="col">Figure</th>
@@ -129,7 +129,11 @@ export function SeriesTable({
 }) {
   const unit = { day: 'Day', week: 'Week', month: 'Month' }[granularity];
   return (
-    <table className={className} aria-label={`Report by ${granularity}`}>
+    <table
+      className={className}
+      aria-label={`Report by ${granularity}`}
+      tabIndex={className?.includes('quote-table') ? 0 : undefined}
+    >
       <thead>
         <tr>
           <th scope="col">{unit}</th>

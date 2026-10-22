@@ -223,3 +223,8 @@ export function estimateCreate(v: EstimateValues, isOwner: boolean): EstimateCre
   if (!request) throw new Error('estimateCreate called with invalid values');
   return { ...request, customer_name: v.customer.trim() || null, note: v.note.trim() || null };
 }
+
+/** true when any field differs from what the form started with (for the unsaved-changes prompt). */
+export function isEstimateDirty(v: EstimateValues, initial: EstimateValues): boolean {
+  return (Object.keys(v) as (keyof EstimateValues)[]).some((k) => v[k] !== initial[k]);
+}

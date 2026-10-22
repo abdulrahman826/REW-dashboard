@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import {
   useCreateExtraOrder,
@@ -21,6 +21,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { Select } from '../../components/Select';
 import { Spinner } from '../../components/Spinner';
 import { useToast } from '../../components/Toast';
+import { UnsavedGuard, useLeaveNavigation } from '../../components/UnsavedGuard';
 import { todayISO } from '../../lib/dates';
 import { formatKg } from '../../lib/format';
 import NotFound from '../NotFound';
@@ -204,7 +205,6 @@ function OrderFormBody({
   estimate: estimateIn,
   notices,
 }: BodyProps) {
-  const navigate = useNavigate();
   const toast = useToast();
   const editing = mode === 'edit';
   const formRef = useRef<HTMLFormElement>(null);
@@ -222,12 +222,7 @@ function OrderFormBody({
   const busy = createOrder.isPending || createExtra.isPending || updateOrder.isPending;
 
   const dirty = isDirty(values, baseline);
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  const { bypass, leaveTo } = useLeaveNavigation();
 
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) => {
     setValues((v) => ({ ...v, [key]: value }));
@@ -245,7 +240,7 @@ function OrderFormBody({
     field && formRef.current?.querySelector<HTMLElement>(`[data-field="${field}"]`)?.focus();
   const focusFirst = (errors: FieldErrors) => focusField(FIELD_ORDER.find((f) => errors[f]));
 
-  const goBack = () => navigate(editing && job ? `/orders/${job.id}` : '/orders');
+  const goBack = () => leaveTo(editing && job ? `/orders/${job.id}` : '/orders');
 
   const save = (andNew: boolean) => {
     setSubmitted(true);
@@ -260,7 +255,7 @@ function OrderFormBody({
     const onSuccess = (saved: JobOut) => {
       if (editing) {
         toast.success(`Order #${saved.order_no} saved`);
-        navigate(`/orders/${saved.id}`);
+        leaveTo(`/orders/${saved.id}`);
       } else if (andNew) {
         toast.success(`Order #${saved.order_no} saved for ${saved.customer} - ready for the next one`);
         const next = afterSaveAndNew(values);
@@ -272,7 +267,7 @@ function OrderFormBody({
         focusField('customer');
       } else {
         toast.success(`Order #${saved.order_no} saved`);
-        navigate(`/orders/${saved.id}`);
+        leaveTo(`/orders/${saved.id}`);
       }
     };
     const onError = (error: unknown) => {
@@ -296,6 +291,7 @@ function OrderFormBody({
 
   return (
     <>
+      <UnsavedGuard dirty={dirty} bypass={bypass} />
       <PageHeader title={editing && job ? `Edit order #${job.order_no}` : 'New order'} />
 
       {notices.map((n) => (
