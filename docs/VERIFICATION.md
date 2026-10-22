@@ -11,7 +11,7 @@ Run on 2026-10-22 on the development PC (Windows 11, Windows PowerShell 5.1, Pyt
 | `npm run lint` | exit 0, no findings | 8 s |
 | `npm test` (Vitest, 48 files, 481 tests) | **481 passed in the final run**, but see the flaky test below | about 21 s |
 | `npm run build` | exit 0, built | 8 s |
-| `npm run e2e` (Playwright, Microsoft Edge, real backend on a temp database) | **15 passed** | 38.5 s |
+| `RINAAZ_PYTHON=<venv python> npm run e2e` (Playwright, Microsoft Edge, real backend on a temp database) | **15 passed** | 38.5 s |
 
 **Flaky frontend unit test (defect, not fixed here):** `src/routes.test.tsx > the root path is the dashboard for both roles` (and once `src/a11y.test.tsx > axe: owner /`) fails intermittently with `Unable to find role="heading" ... "Dashboard"`. Four runs: 479/481 (while the backend suite ran in parallel), 480/481, 480/481, 481/481. It is the first test of its file, waiting for a lazily loaded route with the default 1 s `findBy*` timeout on a slow machine; the application itself is fine (the e2e suite and the drills exercise the same page). Suggested fix: a larger timeout for that test (for example `findByRole(..., { timeout: 5000 })`). The frontend is outside this documentation task.
 

@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const REPO = path.resolve(import.meta.dirname, '..', '..', '..');
-export const PYTHON = 'C:/Users/<user>/.venvs/rew-dashboard/Scripts/python.exe';
+// Python with the backend requirements installed; set RINAAZ_PYTHON to the venv's python (falls back to PATH).
+export const PYTHON = process.env.RINAAZ_PYTHON ?? 'python';
 
 /** Everything the tests need to know about the throwaway server; lives in the OS temp dir, never in the repo. */
 export interface E2EState {
