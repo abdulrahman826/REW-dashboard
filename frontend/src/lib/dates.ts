@@ -12,3 +12,15 @@ export function formatRemaining(ms: number): string {
   const h = Math.floor(minutes / 60);
   return h > 0 ? `${h} h ${minutes % 60} min` : `${minutes} min`;
 }
+
+/** 'YYYY-MM-DD' plus n calendar days, by UTC arithmetic so no timezone or DST can shift the day. */
+export function addDaysISO(iso: string, days: number): string {
+  const [y = 0, m = 1, d = 1] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+/** true for a real calendar date written 'YYYY-MM-DD' */
+export function isISODate(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  return addDaysISO(text, 0) === text;
+}

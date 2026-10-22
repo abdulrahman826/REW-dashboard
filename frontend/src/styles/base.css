@@ -281,7 +281,7 @@ input.num {
 }
 .details {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: var(--space-2) var(--space-5);
   margin: 0;
 }
@@ -642,6 +642,218 @@ input.num {
   border-color: var(--danger);
   background: var(--danger-bg);
   color: var(--danger);
+}
+
+/* ---------- orders ---------- */
+.spaced {
+  margin-bottom: var(--space-4);
+}
+.filters {
+  margin-bottom: var(--space-4);
+}
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--space-3);
+}
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-4);
+}
+.stack-tight > * + * {
+  margin-top: var(--space-2);
+}
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+  font-weight: 500;
+}
+.check input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+.field-label {
+  display: block;
+  margin-bottom: var(--space-1);
+}
+.choice {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.choice legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+  font-weight: 600;
+}
+.choice label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+}
+.banner-info {
+  background: #dcecf2;
+  color: var(--accent-hover);
+}
+.section-title {
+  margin-bottom: var(--space-3);
+}
+h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.owner-block {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+.owner-block > * + * {
+  margin-top: var(--space-3);
+}
+
+.picker {
+  position: relative;
+}
+.picker-list {
+  position: absolute;
+  z-index: 10;
+  left: 0;
+  right: 0;
+  margin: 2px 0 0;
+  padding: var(--space-1);
+  list-style: none;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--muted);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+}
+.picker-list[hidden] {
+  display: none;
+}
+.picker-option {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.picker-option:hover,
+.picker-option.active {
+  background: #dcecf2;
+}
+.picker-meta {
+  font-size: 14px;
+}
+
+.order-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+  gap: var(--space-5);
+  align-items: start;
+}
+.order-main {
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.order-side {
+  position: sticky;
+  top: calc(var(--topbar-h) + var(--space-4));
+}
+.field label.check {
+  display: flex;
+  margin: 0;
+}
+.calc-figures dd {
+  white-space: nowrap;
+}
+.calc-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.calc-figures dd {
+  text-align: right;
+}
+.calc-panel.stale .calc-figures {
+  opacity: 0.55;
+}
+.calc-amount {
+  font-size: var(--text-section);
+  font-weight: 700;
+}
+.form-actions {
+  gap: var(--space-3);
+}
+
+.timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.timeline > li {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+.timeline > li:last-child {
+  border-bottom: 0;
+}
+.timeline summary {
+  cursor: pointer;
+}
+.changes {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.print-only {
+  display: none;
+}
+.cell-wide {
+  display: inline-block;
+  min-width: 9rem;
+}
+.struck {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+@media (max-width: 900px) {
+  .order-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .order-side {
+    position: static;
+  }
+  .order-main {
+    padding: var(--space-4);
+  }
+}
+@media (max-width: 480px) {
+  .grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .details {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2) var(--space-3);
+  }
+  .details dd {
+    text-align: right;
+  }
+  .calc-figures dd {
+    white-space: normal;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

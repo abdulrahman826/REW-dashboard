@@ -66,23 +66,39 @@ describe('error mapping', () => {
     expect(err).toMatchObject({ status: 409, detail: 'name already exists', message: 'name already exists' });
   });
 
-  it('maps validation error lists to a message and per-field errors', async () => {
+  it('maps the 422 shape {detail, errors:[{field,message}]} to a message and per-field errors', async () => {
     stubFetch({
       status: 422,
       body: {
-        detail: [
-          { loc: ['body', 'width_in'], msg: 'Input should be greater than 0', type: 'x' },
-          { loc: ['body', 'business', 'name'], msg: 'too long', type: 'x' },
+        detail: 'width_in: must be greater than 0',
+        errors: [
+          { field: 'width_in', message: 'must be greater than 0' },
+          { field: 'pieces', message: 'is required' },
+          { field: 'pieces', message: 'must be at least 1' },
         ],
       },
     });
     const err = (await api.post('/jobs', {}).catch((e: unknown) => e)) as ApiError;
     expect(err.status).toBe(422);
-    expect(err.fieldErrors).toEqual({
-      width_in: 'Input should be greater than 0',
-      'business.name': 'too long',
+    expect(err.detail).toBe('width_in: must be greater than 0');
+    // the first message of a field wins
+    expect(err.fieldErrors).toEqual({ width_in: 'must be greater than 0', pieces: 'is required' });
+  });
+
+  it('a 422 with only a detail string (rule checked after parsing) has no field errors', async () => {
+    stubFetch({ status: 422, body: { detail: 'default rates have not been set by the owner' } });
+    const err = (await api.post('/jobs', {}).catch((e: unknown) => e)) as ApiError;
+    expect(err.detail).toBe('default rates have not been set by the owner');
+    expect(err.fieldErrors).toBeUndefined();
+  });
+
+  it('ignores malformed entries in errors', async () => {
+    stubFetch({
+      status: 422,
+      body: { detail: 'x: y', errors: [null, { field: 3 }, { field: 'a', message: 'bad' }] },
     });
-    expect(err.detail).toContain('width_in: Input should be greater than 0');
+    const err = (await api.post('/jobs', {}).catch((e: unknown) => e)) as ApiError;
+    expect(err.fieldErrors).toEqual({ a: 'bad' });
   });
 
   it('falls back to a generic message when the body is not JSON', async () => {

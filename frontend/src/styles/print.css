@@ -21,6 +21,14 @@
   .shell-body {
     display: block;
   }
+  .print-only {
+    display: block !important;
+    margin-bottom: 12pt;
+  }
+  .order-form,
+  .details {
+    break-inside: avoid;
+  }
   .content {
     max-width: none;
     margin: 0;

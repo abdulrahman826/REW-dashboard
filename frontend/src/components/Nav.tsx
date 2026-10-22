@@ -8,7 +8,10 @@ export interface NavItem {
 }
 
 /** Only sections that exist are listed; each later step adds its own entry (owner-only ones flagged). */
-export const NAV_ITEMS: NavItem[] = [{ to: '/account', label: 'Account' }];
+export const NAV_ITEMS: NavItem[] = [
+  { to: '/orders', label: 'Orders' },
+  { to: '/account', label: 'Account' },
+];
 
 export function Nav({
   items = NAV_ITEMS,

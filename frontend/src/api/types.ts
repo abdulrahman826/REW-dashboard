@@ -22,6 +22,19 @@ export interface Ok {
   ok: true;
 }
 
+/**
+ * Error bodies: every error is `{detail}`; a request that fails validation (422) also carries
+ * `errors`, one entry per problem (`field` is the last name of the location, `body` when unreadable).
+ */
+export interface FieldError {
+  field: string;
+  message: string;
+}
+export interface ErrorBody {
+  detail: string;
+  errors?: FieldError[];
+}
+
 // ---------- auth and session ----------
 export interface LoginRequest {
   username: string;
@@ -208,6 +221,8 @@ export interface JobsQuery extends PageParams {
 export interface ReasonBody {
   reason: string;
 }
+/** `GET /jobs/{id}/history` (owner): audit rows of one order, newest first. */
+export type JobHistory = Page<AuditItem>;
 export interface JobPrefill {
   sheet_cost_per_kg: number | null;
   scrap_per_kg: number | null;

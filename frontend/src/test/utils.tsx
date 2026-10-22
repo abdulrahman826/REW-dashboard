@@ -14,10 +14,10 @@ type Handler = Reply | ((init?: RequestInit) => Reply);
 
 /** Stubs fetch with per-route replies keyed 'METHOD /path' (query string ignored). Unknown routes fail loudly. */
 export function stubApi(routes: Record<string, Handler>) {
-  const calls: { key: string; init?: RequestInit }[] = [];
+  const calls: { key: string; url: string; init?: RequestInit }[] = [];
   const fn = vi.fn(async (url: string, init?: RequestInit) => {
     const key = `${init?.method ?? 'GET'} ${url.replace(/^\/api/, '').split('?')[0]}`;
-    calls.push({ key, init });
+    calls.push({ key, url, init });
     const handler = routes[key];
     if (!handler) throw new Error(`unexpected request ${key}`);
     const { status = 200, body, headers = {} } = typeof handler === 'function' ? handler(init) : handler;

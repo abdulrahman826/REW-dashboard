@@ -10,7 +10,7 @@ export class ApiError extends Error {
   readonly status: number;
   readonly detail: string;
   readonly retryAfter?: number;
-  /** field name -> message, from FastAPI validation errors (422) */
+  /** field name -> message, from the `errors` list of a 422 validation response */
   readonly fieldErrors?: Record<string, string>;
   constructor(status: number, detail: string, retryAfter?: number, fieldErrors?: Record<string, string>) {
     super(detail);
@@ -70,28 +70,31 @@ function buildUrl(path: string, params?: Params): string {
   return `/api${path}${qs ? `?${qs}` : ''}`;
 }
 
-function messageOf(detail: unknown): { text: string; fields?: Record<string, string> } | null {
-  if (typeof detail === 'string' && detail) return { text: detail };
-  if (!Array.isArray(detail) || detail.length === 0) return null;
+/**
+ * Error body -> message + per-field messages. 422 from request validation is
+ * `{detail: "<first problem>", errors: [{field, message}]}`; every other error is `{detail: "..."}`.
+ */
+function readError(body: unknown): { text: string; fields?: Record<string, string> } | null {
+  if (typeof body !== 'object' || body === null) return null;
+  const { detail, errors } = body as { detail?: unknown; errors?: unknown };
   const fields: Record<string, string> = {};
-  for (const item of detail) {
-    if (typeof item !== 'object' || item === null) continue;
-    const { loc, msg } = item as { loc?: unknown; msg?: unknown };
-    if (typeof msg !== 'string') continue;
-    const path = Array.isArray(loc) ? loc.map(String) : [];
-    if (['body', 'query', 'path'].includes(path[0] ?? '')) path.shift();
-    fields[path.join('.') || 'request'] = msg;
+  if (Array.isArray(errors)) {
+    for (const item of errors) {
+      if (typeof item !== 'object' || item === null) continue;
+      const { field, message } = item as { field?: unknown; message?: unknown };
+      if (typeof field !== 'string' || typeof message !== 'string') continue;
+      if (!(field in fields)) fields[field] = message; // the first message of a field wins
+    }
   }
-  const entries = Object.entries(fields);
-  if (entries.length === 0) return null;
-  return { text: entries.map(([k, v]) => (k === 'request' ? v : `${k}: ${v}`)).join('; '), fields };
+  const hasFields = Object.keys(fields).length > 0;
+  if (typeof detail === 'string' && detail) return { text: detail, fields: hasFields ? fields : undefined };
+  return null;
 }
 
 async function toApiError(res: Response): Promise<ApiError> {
-  let parsed: { text: string; fields?: Record<string, string> } | null = null;
+  let parsed: ReturnType<typeof readError> = null;
   try {
-    const body: unknown = await res.json();
-    if (typeof body === 'object' && body !== null) parsed = messageOf((body as { detail?: unknown }).detail);
+    parsed = readError(await res.json());
   } catch {
     /* not JSON */
   }
