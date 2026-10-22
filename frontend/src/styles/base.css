@@ -995,3 +995,72 @@ h3 {
     white-space: nowrap;
   }
 }
+
+/* ---------- customers, payments and dues ---------- */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: var(--space-4);
+}
+.tile {
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.tile-label {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.tile-value {
+  margin: var(--space-1) 0;
+  font-size: 28px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tile-note {
+  margin: 0;
+  font-size: 14px;
+}
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+}
+.chip {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.row-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.statement-heading {
+  margin: var(--space-5) 0 var(--space-2);
+  font-size: 18px;
+  font-weight: 600;
+}
+.statement-period {
+  margin-bottom: var(--space-4);
+}
+.statement-page {
+  max-width: 900px;
+}
+
+.statement-balances th {
+  width: 50%;
+  border-bottom: 1px solid var(--border);
+  font-weight: 500;
+}
+.quote-table.statement-balances {
+  display: table;
+}

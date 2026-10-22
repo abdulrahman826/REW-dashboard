@@ -1,4 +1,13 @@
-import type { EstimateOut, JobDetail, JobOut, PaymentOut, Reference } from '../api/types';
+import type {
+  CustomerDetail,
+  CustomerListItem,
+  DueItem,
+  EstimateOut,
+  JobDetail,
+  JobOut,
+  PaymentOut,
+  Reference,
+} from '../api/types';
 
 export const reference: Reference = {
   density: 8.2,
@@ -151,5 +160,55 @@ export function estimateAsAssistant(e: EstimateOut = estimate()): EstimateOut {
       loss_weight_kg: e.results.loss_weight_kg,
       sell_value: e.results.sell_value,
     },
+  };
+}
+
+export function customerItem(over: Partial<CustomerListItem> = {}): CustomerListItem {
+  return {
+    id: 7,
+    name: 'Test Customer A',
+    phone: '000 111',
+    place: 'Test Town',
+    outstanding_paise: 95000,
+    credit_paise: 30000,
+    open_orders: 1,
+    orders: 3,
+    ...over,
+  };
+}
+
+/** a customer as the API returns it; balances are distinct numbers so a netted figure would be visible */
+export function customerDetail(over: Partial<CustomerDetail> = {}): CustomerDetail {
+  return {
+    id: 7,
+    name: 'Test Customer A',
+    phone: '000 111',
+    place: 'Test Town',
+    notes: null,
+    invoiced_paise: 345000,
+    collected_paise: 250000,
+    outstanding_paise: 95000,
+    credit_paise: 30000,
+    open_orders: [job()],
+    recent_orders: [job(), job({ id: 4, order_no: 11, status: 'PAID', paid_paise: 100000, due_paise: 0 })],
+    payments: [
+      payment(),
+      payment({ id: 2, job_id: null, order_no: null, amount_paise: 30000, paid_on: '2026-10-19' }),
+    ],
+    merged_into: null,
+    ...over,
+  };
+}
+
+export function dueItem(over: Partial<DueItem> = {}): DueItem {
+  return {
+    customer_id: 7,
+    name: 'Test Customer A',
+    phone: '000 111',
+    outstanding_paise: 95000,
+    credit_paise: 30000,
+    oldest_due_date: '2026-10-05',
+    open_orders: 2,
+    ...over,
   };
 }

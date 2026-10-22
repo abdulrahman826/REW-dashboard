@@ -11,6 +11,8 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { to: '/orders', label: 'Orders' },
   { to: '/estimates', label: 'Estimates' },
+  { to: '/customers', label: 'Customers' },
+  { to: '/payments', label: 'Payments & Dues' },
   { to: '/account', label: 'Account' },
 ];
 

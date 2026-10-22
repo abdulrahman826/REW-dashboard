@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useDeleteOrder, useOrder, useOrderHistory } from '../../api/hooks/orders';
-import { useVoidPayment } from '../../api/hooks/payments';
 import { useReference } from '../../api/hooks/reference';
 import { ApiError } from '../../api/client';
 import type { AuditItem, JobDetail, PaymentOut } from '../../api/types';
@@ -14,11 +13,12 @@ import { Money } from '../../components/Money';
 import { PageHeader } from '../../components/PageHeader';
 import { PrintButton } from '../../components/PrintButton';
 import { Spinner } from '../../components/Spinner';
-import { Table, type Column } from '../../components/Table';
 import { useToast } from '../../components/Toast';
 import { formatDate, formatDateTime, formatKg, formatRupees } from '../../lib/format';
 import NotFound from '../NotFound';
 import { PaymentDialog } from '../payments/PaymentDialog';
+import { PaymentsTable } from '../payments/PaymentsTable';
+import { VoidPaymentDialog } from '../payments/VoidPaymentDialog';
 
 const ACTION_LABEL: Record<string, string> = { create: 'Created', update: 'Edited', delete: 'Deleted' };
 
@@ -51,7 +51,6 @@ function OrderView({ orderId }: { orderId: number }) {
   const reference = useReference();
   const history = useOrderHistory(orderId, isOwner);
   const remove = useDeleteOrder(orderId);
-  const voidPayment = useVoidPayment();
   const [paying, setPaying] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [voiding, setVoiding] = useState<PaymentOut | null>(null);
@@ -89,62 +88,6 @@ function OrderView({ orderId }: { orderId: number }) {
       ? '-'
       : (reference.data?.payment_modes.find((m) => m.id === job.payment_mode_id)?.name ??
         `Mode #${job.payment_mode_id}`);
-
-  const paymentColumns: Column<PaymentOut>[] = [
-    {
-      key: 'date',
-      header: 'Date',
-      render: (p) => <span className={`nowrap${p.voided ? ' struck' : ''}`}>{formatDate(p.paid_on)}</span>,
-    },
-    {
-      key: 'amount',
-      header: 'Amount',
-      numeric: true,
-      render: (p) => (
-        <span className={p.voided ? 'struck' : undefined}>
-          <Money paise={p.amount_paise} />
-        </span>
-      ),
-    },
-    {
-      key: 'mode',
-      header: 'Mode',
-      render: (p) => <span className={p.voided ? 'struck' : undefined}>{p.mode ?? '-'}</span>,
-    },
-    {
-      key: 'note',
-      header: 'Note',
-      render: (p) => <span className={p.voided ? 'struck' : undefined}>{p.note ?? ''}</span>,
-    },
-    { key: 'by', header: 'Recorded by', render: (p) => p.created_by ?? '-' },
-    {
-      key: 'status',
-      header: 'Status',
-      render: (p) =>
-        p.voided ? (
-          <span>
-            <Badge tone="danger">VOIDED</Badge>
-            {p.void_reason ? <span className="muted"> {p.void_reason}</span> : null}
-          </span>
-        ) : (
-          <Badge tone="ok">RECORDED</Badge>
-        ),
-    },
-    ...(isOwner
-      ? [
-          {
-            key: 'void',
-            header: <span className="sr-only">Actions</span>,
-            render: (p: PaymentOut) =>
-              p.voided ? null : (
-                <button type="button" className="btn btn-quiet no-print" onClick={() => setVoiding(p)}>
-                  Void
-                </button>
-              ),
-          },
-        ]
-      : []),
-  ];
 
   return (
     <>
@@ -303,12 +246,11 @@ function OrderView({ orderId }: { orderId: number }) {
 
         <section aria-label="Payments">
           <h2 className="section-title">Payments</h2>
-          <Table
+          <PaymentsTable
             caption="Payments"
-            columns={paymentColumns}
-            rows={job.payments}
-            rowKey={(p) => p.id}
+            payments={job.payments}
             emptyMessage="No payments recorded for this order yet"
+            onVoid={isOwner ? setVoiding : undefined}
           />
         </section>
 
@@ -378,36 +320,7 @@ function OrderView({ orderId }: { orderId: number }) {
         )}
       </ConfirmDialog>
 
-      <ConfirmDialog
-        open={voiding !== null}
-        danger
-        title="Void payment"
-        confirmLabel="Void payment"
-        reasonLabel="Reason for voiding"
-        busy={voidPayment.isPending}
-        onCancel={() => setVoiding(null)}
-        onConfirm={(reason) => {
-          if (!voiding) return;
-          voidPayment.mutate(
-            { id: voiding.id, reason },
-            {
-              onSuccess: () => {
-                toast.success('Payment voided');
-                setVoiding(null);
-              },
-              onError: (e) => toast.error(errorMessage(e)),
-            },
-          );
-        }}
-      >
-        {voiding ? (
-          <p>
-            Void the payment of <strong>{formatRupees(voiding.amount_paise, 'paise')}</strong> dated{' '}
-            {formatDate(voiding.paid_on)}? It no longer counts in any total and stays in the list marked
-            VOIDED.
-          </p>
-        ) : null}
-      </ConfirmDialog>
+      <VoidPaymentDialog payment={voiding} onClose={() => setVoiding(null)} />
     </>
   );
 }

@@ -39,7 +39,20 @@ describe('Nav', () => {
     expect(screen.queryByRole('link', { name: 'Reports' })).not.toBeInTheDocument();
   });
 
+  it('Customers and Payments & Dues are open to both roles', () => {
+    for (const to of ['/customers', '/payments']) {
+      expect(NAV_ITEMS.find((i) => i.to === to)?.ownerOnly).toBeFalsy();
+    }
+    expect(NAV_ITEMS.find((i) => i.to === '/payments')?.label).toBe('Payments & Dues');
+  });
+
   it('only lists sections that are built', () => {
-    expect(NAV_ITEMS.map((i) => i.to)).toEqual(['/orders', '/estimates', '/account']);
+    expect(NAV_ITEMS.map((i) => i.to)).toEqual([
+      '/orders',
+      '/estimates',
+      '/customers',
+      '/payments',
+      '/account',
+    ]);
   });
 });

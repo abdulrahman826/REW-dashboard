@@ -1,6 +1,7 @@
 import { useId, useState, type KeyboardEvent } from 'react';
 import { useCustomerSearch } from '../api/hooks/customers';
 import { useDebouncedValue } from '../lib/debounce';
+import type { CustomerListItem } from '../api/types';
 import { formatRupees } from '../lib/format';
 import type { FieldControlProps } from './FormField';
 
@@ -11,10 +12,23 @@ interface Props extends FieldControlProps {
   disabled?: boolean;
   autoFocus?: boolean;
   onBlur?: () => void;
+  /** called with the whole suggestion when one is chosen (after `onChange` with its name) */
+  onSelect?: (customer: CustomerListItem) => void;
+  /** false where only an existing customer makes sense (filters, merge): no "will be created" hint */
+  existingOnly?: boolean;
 }
 
 /** Autocomplete over `GET /customers?q=`. Typing a new name is allowed: the order creates that customer. */
-export function CustomerPicker({ value, onChange, disabled, autoFocus, onBlur, ...field }: Props) {
+export function CustomerPicker({
+  value,
+  onChange,
+  disabled,
+  autoFocus,
+  onBlur,
+  onSelect,
+  existingOnly,
+  ...field
+}: Props) {
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
@@ -24,14 +38,16 @@ export function CustomerPicker({ value, onChange, disabled, autoFocus, onBlur, .
   const items = search.data?.items ?? [];
   const listed = open && items.length > 0;
   const isNew =
+    !existingOnly &&
     typed !== '' &&
     settled === typed &&
     search.isSuccess &&
     !search.isPlaceholderData &&
     !items.some((c) => c.name.toLowerCase() === typed.toLowerCase());
 
-  const pick = (name: string) => {
-    onChange(name);
+  const pick = (customer: CustomerListItem) => {
+    onChange(customer.name);
+    onSelect?.(customer);
     setOpen(false);
     setActive(-1);
   };
@@ -44,7 +60,7 @@ export function CustomerPicker({ value, onChange, disabled, autoFocus, onBlur, .
       setActive((i) => (i + step + items.length) % items.length);
     } else if (e.key === 'Enter' && listed && active >= 0 && items[active]) {
       e.preventDefault(); // choose the suggestion; without a highlighted one Enter submits the form as usual
-      pick(items[active].name);
+      pick(items[active]);
     } else if (e.key === 'Escape' && open) {
       e.stopPropagation();
       setOpen(false);
@@ -89,7 +105,7 @@ export function CustomerPicker({ value, onChange, disabled, autoFocus, onBlur, .
             className={i === active ? 'picker-option active' : 'picker-option'}
             onMouseDown={(e) => {
               e.preventDefault(); // keep focus in the input
-              pick(c.name);
+              pick(c);
             }}
           >
             <span>{c.name}</span>

@@ -90,4 +90,20 @@
   .quote-sheet {
     break-inside: avoid;
   }
+  .statement-page {
+    max-width: none;
+  }
+  .statement-page .quote-sheet {
+    break-inside: auto;
+  }
+  .statement-heading {
+    break-after: avoid;
+  }
+  .statement-balances th {
+    border-bottom: 1px solid #999;
+    font-weight: 600;
+  }
+  .quote-table {
+    break-inside: auto;
+  }
 }
