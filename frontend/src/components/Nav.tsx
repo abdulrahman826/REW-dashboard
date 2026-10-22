@@ -16,6 +16,9 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/payments', label: 'Payments & Dues' },
   { to: '/reports', label: 'Reports', ownerOnly: true },
   { to: '/scrap', label: 'Scrap sales', ownerOnly: true },
+  { to: '/settings', label: 'Settings', ownerOnly: true },
+  { to: '/backups', label: 'Backups', ownerOnly: true },
+  { to: '/audit', label: 'Audit log', ownerOnly: true },
   { to: '/account', label: 'Account' },
 ];
 

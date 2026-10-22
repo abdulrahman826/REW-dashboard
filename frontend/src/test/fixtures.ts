@@ -13,6 +13,10 @@ import type {
   JobOut,
   PaymentOut,
   Reference,
+  AuditItem,
+  BackupItem,
+  Settings,
+  UserOut,
 } from '../api/types';
 import { addDaysISO } from '../lib/dates';
 
@@ -320,6 +324,65 @@ export function reportDaily(over: Partial<ReportDaily> = {}): ReportDaily {
     orders: [job()],
     payments: [payment()],
     scrap_sales: [scrapSale()],
+    ...over,
+  };
+}
+
+export function settings(over: Partial<Settings> = {}): Settings {
+  return {
+    density: 7.9,
+    business: { name: 'Test Workshop', address: '1 Test Road', phone: '000', quote_footer: 'Valid 7 days' },
+    default_sheet_cost_per_kg: 70,
+    default_scrap_per_kg: 33,
+    thickness: [
+      { id: 1, mm: 1 },
+      { id: 2, mm: 2 },
+    ],
+    payment_modes: [
+      { id: 1, name: 'Cash', active: true },
+      { id: 2, name: 'UPI', active: true },
+      { id: 3, name: 'Cheque', active: false },
+    ],
+    session_hours: 12,
+    backup_dir: null,
+    ...over,
+  };
+}
+
+export function userOut(over: Partial<UserOut> = {}): UserOut {
+  return {
+    id: 2,
+    username: 'assistant-test',
+    role: 'assistant',
+    active: true,
+    created_at: '2026-10-01T05:00:00Z',
+    ...over,
+  };
+}
+
+export function auditItem(over: Partial<AuditItem> = {}): AuditItem {
+  return {
+    id: 1,
+    at: '2026-10-21T06:30:00Z',
+    user: 'owner-test',
+    entity: 'job',
+    entity_id: 5,
+    action: 'update',
+    before: { pieces: 2 },
+    after: { pieces: 3 },
+    changes: [{ field: 'pieces', before: 2, after: 3 }],
+    ...over,
+  };
+}
+
+export function backupItem(over: Partial<BackupItem> = {}): BackupItem {
+  return {
+    name: 'rinaaz-20261021-220000.db',
+    created_at: '2026-10-21T16:30:00Z',
+    size_bytes: 49152,
+    sha256: 'abc',
+    verified: true,
+    schema_version: 3,
     ...over,
   };
 }

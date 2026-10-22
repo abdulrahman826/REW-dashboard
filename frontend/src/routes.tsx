@@ -25,6 +25,9 @@ const PaymentsPage = lazy(() => import('./pages/payments/PaymentsPage'));
 const ReportsPage = lazy(() => import('./pages/reports/ReportsPage'));
 const ReportPrint = lazy(() => import('./pages/reports/ReportPrint'));
 const ScrapPage = lazy(() => import('./pages/scrap/ScrapPage'));
+const SettingsPage = lazy(() => import('./pages/settings/SettingsPage'));
+const BackupsPage = lazy(() => import('./pages/admin/BackupsPage'));
+const AuditPage = lazy(() => import('./pages/admin/AuditPage'));
 
 export function AppRoutes() {
   return (
@@ -83,6 +86,31 @@ export function AppRoutes() {
             element={
               <RequireRole role="owner">
                 <ScrapPage />
+              </RequireRole>
+            }
+          />
+
+          <Route
+            path="settings"
+            element={
+              <RequireRole role="owner">
+                <SettingsPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="backups"
+            element={
+              <RequireRole role="owner">
+                <BackupsPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="audit"
+            element={
+              <RequireRole role="owner">
+                <AuditPage />
               </RequireRole>
             }
           />

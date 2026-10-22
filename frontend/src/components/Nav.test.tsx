@@ -55,6 +55,9 @@ describe('Nav', () => {
       '/payments',
       '/reports',
       '/scrap',
+      '/settings',
+      '/backups',
+      '/audit',
       '/account',
     ]);
   });
@@ -63,6 +66,8 @@ describe('Nav', () => {
     const owner = (to: string) => NAV_ITEMS.find((i) => i.to === to)?.ownerOnly;
     expect(owner('/reports')).toBe(true);
     expect(owner('/scrap')).toBe(true);
+    for (const to of ['/settings', '/backups', '/audit']) expect(owner(to)).toBe(true);
+    expect(owner('/account')).toBeFalsy();
     expect(owner('/')).toBeFalsy();
   });
 });

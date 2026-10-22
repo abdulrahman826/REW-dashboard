@@ -42,15 +42,19 @@ describe('landing page and owner-only routes', () => {
     expect(screen.queryByRole('region', { name: 'Profit this month' })).not.toBeInTheDocument();
   });
 
-  it.each(['/reports', '/scrap', '/print/report?start=2026-10-01&end=2026-11-01&granularity=day'])(
-    'a direct URL to %s shows "Owner only" to the assistant and asks the API for nothing',
-    async (route) => {
-      const { calls } = stubApi(api('assistant'));
-      renderApp(<AppRoutes />, { route });
-      expect(await screen.findByRole('heading', { name: 'Owner only' })).toBeInTheDocument();
-      expect(calls.map((c) => c.key)).toEqual(['GET /me']);
-    },
-  );
+  it.each([
+    '/reports',
+    '/scrap',
+    '/settings',
+    '/backups',
+    '/audit',
+    '/print/report?start=2026-10-01&end=2026-11-01&granularity=day',
+  ])('a direct URL to %s shows "Owner only" to the assistant and asks the API for nothing', async (route) => {
+    const { calls } = stubApi(api('assistant'));
+    renderApp(<AppRoutes />, { route });
+    expect(await screen.findByRole('heading', { name: 'Owner only' })).toBeInTheDocument();
+    expect(calls.map((c) => c.key)).toEqual(['GET /me']);
+  });
 
   it('the owner reaches Reports and Scrap sales', async () => {
     stubApi(api('owner'));
@@ -59,5 +63,24 @@ describe('landing page and owner-only routes', () => {
     unmount();
     renderApp(<AppRoutes />, { route: '/scrap' });
     expect(await screen.findByRole('heading', { level: 1, name: 'Scrap sales' })).toBeInTheDocument();
+  });
+
+  it('Settings, Backups and Audit log are in the owner navigation only; Account is for everyone', async () => {
+    stubApi(api('owner'));
+    const { unmount } = renderApp(<AppRoutes />, { route: '/' });
+    for (const [name, href] of [
+      ['Settings', '/settings'],
+      ['Backups', '/backups'],
+      ['Audit log', '/audit'],
+    ]) {
+      expect(await screen.findByRole('link', { name })).toHaveAttribute('href', href);
+    }
+    unmount();
+    stubApi(api('assistant'));
+    renderApp(<AppRoutes />, { route: '/' });
+    expect((await screen.findAllByRole('link', { name: 'Account' })).length).toBeGreaterThan(0);
+    for (const name of ['Settings', 'Backups', 'Audit log']) {
+      expect(screen.queryByRole('link', { name })).not.toBeInTheDocument();
+    }
   });
 });

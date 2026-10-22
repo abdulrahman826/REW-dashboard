@@ -547,7 +547,7 @@ input.num {
   gap: var(--space-1);
   margin-bottom: var(--space-4);
   border-bottom: 1px solid var(--border);
-  overflow-x: auto;
+  flex-wrap: wrap; /* four tabs do not fit a 360 px phone; wrapping keeps every one visible */
 }
 .tab {
   min-height: var(--control-h);
@@ -1163,4 +1163,73 @@ h3 {
   .definition-list dd {
     margin-bottom: var(--space-2);
   }
+}
+
+/* ---------- settings, audit, backups ---------- */
+.chip-list,
+.plain-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.chip-list .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-right: var(--space-1);
+}
+.list-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+.grow {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.row-end {
+  align-items: flex-end;
+}
+.code-block {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.diff-table th,
+.diff-table td {
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.diff-before {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.diff-after {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+.audit-detail > td {
+  background: var(--bg);
 }
