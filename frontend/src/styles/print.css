@@ -1,0 +1,56 @@
+@media print {
+  @page {
+    size: A4;
+    margin: 15mm;
+  }
+  body {
+    background: #fff;
+    color: #000;
+    font-size: 11pt;
+    overflow: visible;
+  }
+  .no-print,
+  .topbar,
+  .nav-wrap,
+  .banner,
+  .toasts,
+  .skip-link,
+  .pagination {
+    display: none !important;
+  }
+  .shell-body {
+    display: block;
+  }
+  .content {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+  .table-scroll {
+    max-height: none;
+    overflow: visible;
+    border: 0;
+  }
+  .table th {
+    position: static;
+    background: #fff;
+    border-bottom: 1px solid #000;
+  }
+  .table th,
+  .table td {
+    border-bottom: 1px solid #999;
+  }
+  .card,
+  .state-box {
+    border: 0;
+    padding: 0;
+  }
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+  tr,
+  .card {
+    break-inside: avoid;
+  }
+}

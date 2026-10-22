@@ -1,0 +1,45 @@
+import { screen } from '@testing-library/react';
+import { stubApi, renderApp, session } from '../test/utils';
+import type { ReactNode } from 'react';
+import { useAuth } from '../auth/AuthContext';
+import { Nav, NAV_ITEMS, type NavItem } from './Nav';
+
+/** renders children once the session has been read, so role-based output is final */
+function Ready({ children }: { children: ReactNode }) {
+  return useAuth().loading ? null : <>{children}</>;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+const items: NavItem[] = [
+  { to: '/orders', label: 'Orders' },
+  { to: '/reports', label: 'Reports', ownerOnly: true },
+];
+
+describe('Nav', () => {
+  it('lists owner-only entries for the owner', async () => {
+    stubApi({ 'GET /me': { body: session('owner') } });
+    renderApp(
+      <Ready>
+        <Nav items={items} />
+      </Ready>,
+    );
+    expect(await screen.findByRole('link', { name: 'Reports' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Orders' })).toBeInTheDocument();
+  });
+
+  it('hides owner-only entries from an assistant', async () => {
+    stubApi({ 'GET /me': { body: session('assistant') } });
+    renderApp(
+      <Ready>
+        <Nav items={items} />
+      </Ready>,
+    );
+    expect(await screen.findByRole('link', { name: 'Orders' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Reports' })).not.toBeInTheDocument();
+  });
+
+  it('only lists sections that are built', () => {
+    expect(NAV_ITEMS.map((i) => i.to)).toEqual(['/account']);
+  });
+});
