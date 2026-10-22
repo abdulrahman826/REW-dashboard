@@ -36,13 +36,19 @@ Status: **O** = decided by the owner; **D** = conservative default chosen by the
 | D-17 | **Schema changes** | A `meta.schema_version` row (now **3**); the app refuses to start on any other version. No migration framework: the one supported upgrade is the additive **2 -> 3** step in `init_db` (creates the `idempotency_keys` table, sets the version; nothing else is touched). `update.ps1` takes a backup first, and a schema-2 backup cannot be restored by a schema-3 program (restore refuses a mismatch). Every other version is refused. Money-creating POSTs (`/payments`, `/jobs`, `/jobs/extra`, `/scrap-sales`) honour an `Idempotency-Key` header so a retry after a lost reply cannot create a duplicate (keys expire after 24 h; see docs/API.md). | D |
 | D-18 | **Display conventions** | Rupee symbol, Indian digit grouping (en-IN), kg to 3 decimals, dates `DD-MMM-YYYY`. Dates are the PC's local date. | D |
 
+## Finalized rules (2026-10-23 instruction; verified by tests in `backend/tests/test_rounding_consistency.py`)
+| ID | Rule | Status |
+|---|---|---|
+| D-19 | **Bill rounding.** Each bill (`price/kg x measured kg`) is rounded **half-up to a whole rupee, once**, in `calc.round_rupees`. Ties go up (Rs 1,377.50 -> 1,378; 7.50 -> 8; 0.50 -> 1); values just below a tie go down. The rounded amount is the single figure used everywhere: order detail and lists, live calculation panel, payments and dues, customer balances, reports, dashboard, Excel exports and printouts. Payments are whole rupees only (fractions are rejected with 422). Cost, waste, scrap value and margin are **not** rounded in storage or API (the UI shows them with up to 2 decimals). | **Provisional - awaiting the owner's confirmation.** Applied meanwhile; NOT approved as permanent. |
+| D-20 | **Profit basis.** Margin = rounded billed amount - sheet cost (unrounded). Order details (`margin`, `excel_profit`) and every report (`margin`, `profit`, series, exports) use the same rounded amount. Compared with an unrounded calculation, margin differs by the rounding difference of each bill (strictly less than Rs 0.50 per order; exactly +0.50 on a tie such as Rs 1,377.50 billed as 1,378). Over many orders the differences are random in sign and mostly cancel. | Follows D-19, so also provisional. |
+| D-21 | **Scrap sales.** Scrap is tracked separately from orders. The owner records each actual sale (date, kg, rupees, optional buyer/note; schema table `scrap_sales`, rupees stored as whole-rupee paise, voidable with a reason, audited). **Scrap revenue enters profit only when a sale is recorded** (`profit = margin on billed orders + recorded, non-voided scrap sales in the period`). Unsold scrap stays a separate, clearly labelled estimate (`est_unsold_scrap_value`, `scrap_on_hand_kg`) and never counts as profit or revenue; a voided sale stops counting. Sale proceeds are not forced to equal the estimate. | Decided. |
+| D-22 | **Printout header.** Business name, address, phone and quotation footer come only from **Settings > Business** (owner-only edit, audited) via `GET /reference`. Nothing is hardcoded: quotation, customer statement and order slip print the header only for the fields that are set, and show an on-screen notice (quotation/statement) when the name is empty. The browser tab / login title "RINAAZ Workshop" is the product name, not a business detail. | Decided. |
+
 ## Still provisional (owner to confirm)
 | ID | Question |
 |---|---|
-| P-1 | Rounding mode of bills (half-up assumed) and whether cost figures should also be rounded. |
-| P-2 | Profit uses the **billed (rounded) amount**; Excel used the unrounded product. They differ by less than Rs 0.50 per order. |
-| P-3 | Whether the owner wants scrap sales tracked at all (D-1 requires it for scrap to count as profit). |
-| P-4 | The default business header (name, address, phone) for printouts - left blank until the owner enters it in Settings. |
+| P-1 | **Rounding mode of bills.** Half-up to whole rupees is applied (D-19) but is **not yet confirmed** by the business owner. Open: whether the owner wants half-up, always-down, or nearest-5; whether cost figures should also be rounded. Changing it is one function (`calc.round_rupees`) plus the tests that pin ties. |
+| P-2 | Profit from the rounded billed amount (D-20); Excel used the unrounded product. Confirm with the owner together with P-1. |
 
 ## Conflicts between the approved dashboard spec (audit/07) and these plans, and how they are resolved
 - **Spec P1 tiles "Total Profit" and "Total Scrap"** conflict with the rule that unsold scrap is not revenue -> replaced by D-1 tiles.

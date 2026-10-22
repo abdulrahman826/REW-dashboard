@@ -2,7 +2,7 @@
 
 A small order, billing and dues system for a sheet-cutting workshop. It replaces an Excel workbook: you enter each job (size, thickness, pieces, measured weight, price per kg), the app calculates the bill, and it tracks who has paid, who owes, and what the business earned. It runs on one Windows PC, stores everything in a single SQLite file on that PC, and is used from a web browser on the same PC or, optionally, on other devices in the shop network. There is no cloud component.
 
-Status: complete on the `feat/backend-plan-1` branch, nothing published. Several business rules are provisional until the owner confirms them (see `docs/DECISIONS.md`, P-1 to P-4).
+Status: complete on the `feat/backend-plan-1` branch, nothing published. Several business rules are provisional until the owner confirms them (see `docs/DECISIONS.md`: bill rounding P-1 and profit basis P-2 await the owner's confirmation).
 
 ## Features
 

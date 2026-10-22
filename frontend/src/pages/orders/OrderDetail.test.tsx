@@ -166,6 +166,17 @@ describe('order detail', () => {
     expect(screen.getAllByText('Test Workshop').length).toBeGreaterThan(0);
   });
 
+  it('the slip invents no business name when Settings has none', async () => {
+    stubApi({
+      ...ownerRoutes(),
+      'GET /reference': { body: { ...reference, business: { name: '', address: '', phone: '', quote_footer: '' } } },
+    });
+    page();
+    await screen.findByRole('button', { name: 'Print order slip' });
+    expect(document.querySelector('.slip-head strong')).toBeNull();
+    expect(document.querySelector('.slip-head')?.textContent).toBe('Order slip');
+  });
+
   it('extra cutting orders show the simplified view', async () => {
     stubApi(
       ownerRoutes(

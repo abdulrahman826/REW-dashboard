@@ -96,8 +96,8 @@ Billed vs collected vs outstanding: a Rs 10,000 order today, with Rs 4,000 paid 
 
 These follow `docs/DECISIONS.md` and may change when the owner confirms them:
 
-- **Rounding**: a bill is rounded to whole rupees, **half up** (Rs 1,450.50 becomes 1,451). Confirm with your accountant (P-1).
-- **Profit comes from the billed (rounded) amount**; the old Excel used the unrounded product, which differs by less than Rs 0.50 per order (P-2).
-- **Scrap** counts as income only when sold and recorded (P-3).
-- **Business header** on printouts is blank until the owner types it under Settings > Business (P-4).
+- **Rounding (awaiting your confirmation, P-1)**: a bill is rounded once to whole rupees, **half up** (Rs 1,450.50 becomes 1,451; Rs 1,450.49 stays 1,450). The same rounded amount appears on the order, payments, dues, reports, exports and printouts. Payments are whole rupees. This is applied for now but is not final until you confirm it.
+- **Profit comes from the billed (rounded) amount**; the old Excel used the unrounded product, which differs by less than Rs 0.50 per order (D-20; confirm together with P-1). For example a Rs 1,377.50 bill is billed as Rs 1,378, so its margin is Rs 0.50 higher than an unrounded calculation.
+- **Scrap** counts as income only when you record an actual sale (date, kg, rupees) under Scrap sales (D-21). Scrap not yet sold is shown separately as an estimate and never as profit.
+- **Business header** on quotations, statements and order slips comes only from Settings > Business (D-22); nothing is filled in for you, and fields you leave empty are simply not printed.
 - Density 8.2, loss share 30 %, sheet cost and scrap price are the owner's inputs; the measured weight, not the estimate, is what the bill uses.

@@ -92,7 +92,7 @@ function OrderView({ orderId }: { orderId: number }) {
   return (
     <>
       <div className="print-only slip-head">
-        <strong>{business?.name || 'RINAAZ'}</strong>
+        {business?.name ? <strong>{business.name}</strong> : null}
         {business?.address ? <div>{business.address}</div> : null}
         {business?.phone ? <div>{business.phone}</div> : null}
         <div>Order slip</div>
