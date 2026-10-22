@@ -1,0 +1,103 @@
+# RINAAZ user guide
+
+Short, numbered task guides. **[O]** = owner only. Everything else can be done by the owner and the assistant. The assistant never sees profit, margin, sheet cost, scrap rate or scrap value, and has no Reports, Scrap sales, Settings, Backups or Audit log pages; the menu on the left shows only what your role may use.
+
+Start: open the address your supervisor gave you (on the shop PC: `http://127.0.0.1:8000/`), log in with your user name and password. You are signed out automatically 12 hours after logging in; just log in again. Five wrong passwords in 10 minutes lock that user for 10 minutes. Change your own password under **Account**.
+
+## 1. Create an order and its bill
+
+1. Menu **Orders** > **New order**.
+2. Choose or type the **customer**. Typing a new name creates the customer. Use the existing one if it is listed, to avoid duplicates.
+3. Enter the **order date**, **width and height (inches)**, **thickness (mm)**, **pieces**, the **measured weight (kg)** of the cut pieces (from the scale, not the estimate), and the **price per kg**.
+4. The calculation panel updates as you type: sheet weight, waste and the **amount, rounded to whole rupees**. [O] also sees sheet cost and margin; [O] fields "Sheet cost per kg", "Scrap price per kg" and density are prefilled from your previous order ("prefilled from order #N - confirm") and can be changed. The assistant does not enter these; the order uses the owner's default rates and is marked "rates to review" for the owner.
+5. Optionally choose the **payment mode** and tick that it is already paid, and add notes.
+6. **Create order**. You land on the order page. For work without a cut calculation, tick **Extra cutting (amount only, no size or weight)** at the top of the form and enter just an amount; it needs no rates.
+7. To change an order later: open it > **Edit**. Print a slip with **Print order slip**.
+
+If the owner has not set default rates, the assistant cannot create orders and gets a message asking the owner to enter them (Settings > Rates & density).
+
+## 2. Record a payment
+
+1. Open the order > **Record payment** (or **Payments & Dues** > **Add payment** and pick the customer).
+2. Enter the **amount received (whole rupees)**, date, mode and an optional note. **Save payment**.
+3. The order shows Paid and Due; the status becomes PAID when nothing is left.
+
+## 3. Partial payment, several orders, credit
+
+- **Partial**: enter less than the due amount; the rest stays due on that order.
+- **Payment for a customer without choosing an order** (from Payments & Dues): it settles that customer's oldest unpaid orders first.
+- **More than owed**: a payment aimed at one order is capped at what that order owes; the excess is kept as **customer credit** (same date and mode). Credit is **never applied automatically**.
+- To use credit: Customers > the customer > **Apply credit**; it settles the oldest open orders.
+- Outstanding and credit are shown separately and are never netted against each other.
+
+## 4. Estimate and quotation
+
+1. Menu **Estimates** > **New estimate**. Enter pieces, side A and side B (inches), thickness, your selling price per kg and the loss share (default 30 %; change it for the design).
+2. The results show total weight, usable weight, loss weight and the sell value. (The assistant needs the owner's default rates to be set; [O] additionally sees material cost and margin and can change density and rates.)
+3. **Save estimate** (customer optional). Open it and **Print quotation**: a page headed with the business details from Settings, customer, size, thickness, pieces, estimated weight, price per kg and the rounded total, marked "Estimate - not an invoice". It contains no cost, margin or scrap.
+4. When the customer agrees: open the estimate and press **Create order**. The inputs are copied and linked to the estimate; the estimated weight is only a hint: **you must enter the measured weight**.
+
+## 5. Find who owes money (dues)
+
+1. Menu **Payments & Dues**, **Dues** tab: customers with an unpaid balance, how much, the oldest due date and open orders. The totals at the top show total outstanding and total credit held.
+2. Click a customer for their orders, payments and a statement (**Print statement**; [O] **Export Excel statement**). Phone numbers are shown to help you call them.
+3. The Dashboard also lists the top dues.
+
+## 6. Daily report [O]
+
+1. Menu **Reports**, choose **Day** and a date (or Week, Month, or a From/To range and "Group by").
+2. Read the summary tiles and, for a day, the lists of that day's orders, payments and scrap sales. **Print** gives a printable report. Section 11 explains each figure.
+3. The Dashboard shows today and this month at a glance.
+
+## 7. Export to Excel [O]
+
+On **Orders**, **Payments & Dues**, **Reports** and a customer's page use the **Export Excel** button. The file (.xlsx, built by the server from the current filters) is downloaded by the browser; open it in Excel. Totals are formulas: if a viewer shows blanks, open it in Excel itself. The assistant has no export buttons.
+
+## 8. Print
+
+Use **Print**, **Print order slip**, **Print quotation** or **Print statement**. The browser print window opens: choose the printer, or **Save as PDF**; untick "Headers and footers" for a clean page. Menus and buttons are not printed. Owner-only figures do not appear on customer-facing prints.
+
+## 9. Record a scrap sale [O]
+
+1. Menu **Scrap sales** > **Record a scrap sale**: date, **weight sold (kg)**, **amount received (whole rupees)**, optional buyer and note. **Record sale**.
+2. Only recorded sales count as scrap income. The page shows scrap on hand and the estimated value of unsold scrap, which is **not** counted as profit.
+3. Wrong entry: **Void** it with a reason (it stays visible when "include voided" is on, and is excluded from every total).
+
+## 10. Correct mistakes: void, delete, merge [O]
+
+- **Void a payment** [O]: Payments & Dues > History > **Void**, reason required. It is struck through and excluded from all totals.
+- **Delete an order** [O]: open it > **Delete**, reason required. Its payments are not lost: they are kept as customer credit, so cash totals do not change. The screen says so before you confirm.
+- **Merge duplicate customers** [O]: customer page > **Merge**, choose the customer to keep. Orders, payments and estimates move to it; the duplicate is hidden (not shown, kept for the record). There is no un-merge screen.
+- Edits to an order are allowed to both roles; every change is recorded in the audit log [O].
+- Wrong amount or name on a payment: the owner voids it and records it again.
+
+## 11. Backups [O]
+
+- Menu **Backups**: list of backups with their size, age and a verified mark. **Back up now** makes one immediately. A nightly backup is made automatically at 22:00 if it was set up (ask your supervisor to check the newest is less than a day old).
+- Restoring is not done from this page (the shop must be stopped for it): the page shows the steps, and `docs/OPERATIONS.md` section 7 has them in full. Never restore without writing down the file name first.
+
+## 12. What the report figures mean
+
+| Figure | Meaning |
+|---|---|
+| **Billed** | Total of the orders dated in the period (live, not deleted), whether or not they were paid. |
+| **Collected** | Payments recorded (not voided) with a payment date in the period. An unpaid bill adds nothing. A payment today for an old bill counts today. |
+| **Outstanding now** | What customers still owe today, over all orders, per customer never below zero. Not limited to the period. |
+| **Customer credit now** | Money paid that is not on any order. Separate; never subtracted from outstanding. |
+| **Margin on billed orders** | Billed amount minus sheet cost of those orders. Scrap is not included. |
+| **Scrap sold (realized)** | Scrap sales you recorded with a sale date in the period. |
+| **Estimated unsold scrap** | waste x scrap price per order, an estimate shown for information. Never added to profit. An order whose measured weight exceeds its sheet weight adds nothing. |
+| **Profit** | Margin on billed orders + scrap sold in the period. |
+| **Excel-style profit** (order page, [O]) | Margin + estimated scrap, kept to compare with the old workbook; it is not used in any total. |
+
+Billed vs collected vs outstanding: a Rs 10,000 order today, with Rs 4,000 paid today, shows billed 10,000, collected 4,000; outstanding rises by 6,000. Profit uses the billed amount, so it is "earned" when the order is billed, not when the cash arrives.
+
+## 13. Rules that are provisional
+
+These follow `docs/DECISIONS.md` and may change when the owner confirms them:
+
+- **Rounding**: a bill is rounded to whole rupees, **half up** (Rs 1,450.50 becomes 1,451). Confirm with your accountant (P-1).
+- **Profit comes from the billed (rounded) amount**; the old Excel used the unrounded product, which differs by less than Rs 0.50 per order (P-2).
+- **Scrap** counts as income only when sold and recorded (P-3).
+- **Business header** on printouts is blank until the owner types it under Settings > Business (P-4).
+- Density 8.2, loss share 30 %, sheet cost and scrap price are the owner's inputs; the measured weight, not the estimate, is what the bill uses.

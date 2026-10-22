@@ -1,0 +1,73 @@
+# Verification record
+
+Run on 2026-10-22 on the development PC (Windows 11, Windows PowerShell 5.1, Python 3.12.4, Node 24, Microsoft Edge), not elevated, on branch `feat/backend-plan-1` at commit `771ac53` plus the documentation commit that contains this file. All runs used temporary databases, temporary `RINAAZ_HOME` folders and free ports; nothing touched the real installation in `%LOCALAPPDATA%\rew-dashboard`, real scheduled tasks or the firewall. After the runs no RINAAZ scheduled task, firewall rule, python process or temp folder was left.
+
+## 1. Automated test suites
+
+| Command (folder) | Result | Time |
+|---|---|---|
+| `python -m pytest -q` (`backend/`) | **744 passed**, 1 warning (the known httpx/Starlette deprecation) | 254.6 s |
+| `npm run typecheck` (`frontend/`) | exit 0, no errors | 7 s |
+| `npm run lint` | exit 0, no findings | 8 s |
+| `npm test` (Vitest, 48 files, 481 tests) | **481 passed in the final run**, but see the flaky test below | about 21 s |
+| `npm run build` | exit 0, built | 8 s |
+| `npm run e2e` (Playwright, Microsoft Edge, real backend on a temp database) | **15 passed** | 38.5 s |
+
+**Flaky frontend unit test (defect, not fixed here):** `src/routes.test.tsx > the root path is the dashboard for both roles` (and once `src/a11y.test.tsx > axe: owner /`) fails intermittently with `Unable to find role="heading" ... "Dashboard"`. Four runs: 479/481 (while the backend suite ran in parallel), 480/481, 480/481, 481/481. It is the first test of its file, waiting for a lazily loaded route with the default 1 s `findBy*` timeout on a slow machine; the application itself is fine (the e2e suite and the drills exercise the same page). Suggested fix: a larger timeout for that test (for example `findByRole(..., { timeout: 5000 })`). The frontend is outside this documentation task.
+
+## 2. Operations drills (`powershell -NoProfile -ExecutionPolicy Bypass -File ops\windows\drills\<name>.ps1`)
+
+Each uses its own temp home, a free port and unique temp task names, and prints PASS/FAIL per check. Lines marked `[FAIL]` inside a drill's log are the scripts' correct refusals being provoked on purpose.
+
+| Drill | Result | Time | What it proves |
+|---|---|---|---|
+| `Test-Lifecycle` | **PASS**, 26 checks | 117 s | install (secret generated, env file readable by owner and SYSTEM only), start, second start is a no-op, real API login, order created, graceful stop, order persisted after restart, `restart.ps1`, re-install keeps secret and data, secret/password never in output or logs |
+| `Test-BackupRestore` | **PASS**, 42 checks | 185 s | backup + verify, restore against a running server refused, damaged backup and path-like names refused, cancelled without confirmation, real restore with `pre-restore` copy, `update.ps1` success and forced-failure roll-back, `diagnose.ps1` redaction, backup task registered/run/removed under a temp name, uninstall keeps data, `-PurgeData` needs the typed words |
+| `Test-CrashRecovery` | **PASS**, 25 checks | 233 s | registered a real per-user scheduled task (temp name): settings as designed; a killed server was started again by the task's every-minute trigger in **34.6 s**; `stop.ps1` is respected (nothing restarted 75 s later); stale pid file recovery; `-AtStartup` refused without elevation |
+| `Test-Lan` | **PASS**, 18 checks; 2 SKIPPED | 107 s | LAN mode listens on 0.0.0.0 and answers on this PC's LAN address; loopback-only mode refuses the LAN address; `firewall.ps1 -DryRun` prints the exact rule and changes nothing; non-elevated run refused |
+
+SKIPPED in `Test-Lan`: creating the real firewall rule (needs Administrator) and a connection from a second device.
+
+## 3. Fresh-clone install
+
+Procedure: `git clone` of the local repository (file path, current branch `feat/backend-plan-1`, commit `53a39fc`, which is this commit before this file and one wording fix were added) into a temp folder; then only the commands of the README quick start, with `-HomeDir` (temp) and `-Port` (free) added: `powershell -NoProfile -ExecutionPolicy Bypass -File ops\windows\install.ps1 ...` (builds the web pages with `npm ci` + `npm run build`, installs pip packages), `start.ps1`, then API checks. Script: temp file, 23 checks, **all PASS**, 454 s in the last run (earlier runs of the same procedure took 279 to 431 s; the first two attempts found harness mistakes, below).
+
+PASS: clone; install (venv, build, packages, config, database, owner); start; web page served at `/`; login through the API as owner; create an order (12 x 48 in, 2 mm, 2 pcs, 10 kg at Rs 145/kg: amount 1450, order no. 1); stop (port closed); start again; **order persisted**; `status.ps1` healthy; `backup.ps1`; a second order added; `restore.ps1 -Name <backup> -Yes` -> only the first order remains and a `pre-restore-*.db` exists; the "forgot owner password" procedure of docs/OPERATIONS.md section 13 (server stopped, `cli create-user ownerreset owner`, `cli doctor`, login as `ownerreset`, reset the real owner's password in the users API, log in with the new password, deactivate `ownerreset`, which then cannot log in); `install.ps1 -Lan` writes `RINAAZ_HOST=0.0.0.0`; editing the env file back to `127.0.0.1` and `restart.ps1` gives a loopback-only listener; cleanup (`uninstall.ps1 -PurgeData`, temp folder deleted).
+
+Findings from this run:
+1. `install.ps1 -Lan:$false` fails when started with `powershell -File` ("Cannot process argument transformation on parameter 'Lan'"). It works only in-process. Documentation fixed (docs/OPERATIONS.md section 8 now says to edit `RINAAZ_HOST` in `rinaaz.env`). Not a script defect worth changing.
+2. The owner questions of `install.ps1` are asked on the console and cannot be answered by piping text (a piped attempt hung at the prompt and was killed). `-OwnerPassword` is a SecureString and cannot be given with `-File`. Documented. The fresh-clone run therefore supplied the owner through a `-Command` wrapper calling `install.ps1 -OwnerName ... -OwnerPassword <SecureString>`; the README quick start itself (interactive prompts) was not typed by hand here.
+3. A fresh clone has no `frontend\dist` (it is git-ignored), so the install really needs Node 20+ and internet. The README says so.
+4. Harness mistakes (mine, not product defects): a function named `R` collided with the `r` alias of `Invoke-History`; the exit-code check captured the script's output; a Windows path with `\r` was mangled. All fixed; the final run is clean.
+
+## 4. Verified versus unverified
+
+| Item | Status | Evidence or reason |
+|---|---|---|
+| Backend logic, API, authorization, exports, backups, restore (library level) | VERIFIED | 744 tests |
+| Frontend build, types, lint, unit tests | VERIFIED (unit tests flaky, see 1) | section 1 |
+| Browser flows against the real backend (orders, live calculation, payments, credit, estimates, merge, reports, Excel, settings, backups, audit, outage banner, session expiry dialog, invalid input) | VERIFIED | 15 e2e tests, Edge |
+| Install, start, stop, restart, status, persistence, secret handling | VERIFIED | Lifecycle drill, fresh clone |
+| Backup, verify, restore (offline), pre-restore copy, update and roll-back, diagnose redaction | VERIFIED | BackupRestore drill, fresh clone |
+| Per-user scheduled task, crash restart via the every-minute trigger, deliberate stop respected | VERIFIED (started with `Start-ScheduledTask`) | CrashRecovery drill |
+| Nightly backup task registration and a run | VERIFIED (started with `Start-ScheduledTask`) | BackupRestore drill |
+| LAN mode listener, loopback-only mode | VERIFIED | Lan drill |
+| Firewall rule creation (`firewall.ps1`) | **UNVERIFIED** | Needs an elevated PowerShell. Verified only: dry run text, non-elevated refusal, refusal on a Public network. |
+| "At startup" task (`task-install.ps1 -AtStartup`) | **UNVERIFIED** | Needs Administrator and the Windows password. Verified only: dry run and the refusal without elevation. |
+| Start after a real reboot, and the at-log-on trigger fired by a real log on | **UNVERIFIED** | Drills start the task with `Start-ScheduledTask`; a real reboot or sign-out is not done in an automated run. |
+| Connection from a second LAN device, the printed shop-network URL | **UNVERIFIED** | No second device; this PC's only network is Public so `status.ps1` found no Private address to print. |
+| Printing on a physical printer | **UNVERIFIED** | Print stylesheets exist and the print pages render; no printer was used. |
+| 12-hour session expiry in real time | **UNVERIFIED** (logic VERIFIED) | The expiry is tested with short durations (unit tests and the e2e expiry test); a real 12 h wait was not done. |
+| Excel files opened in desktop Excel | **UNVERIFIED** | Parsed programmatically in e2e; totals are formulas without cached values and show blank in viewers that do not calculate. |
+| Interactive prompts of `install.ps1` typed by a person | **UNVERIFIED** | See finding 2 in section 3. |
+
+### Manual checks for the owner
+
+1. **Firewall rule** (Administrator PowerShell, shop network set to Private): run `powershell -NoProfile -ExecutionPolicy Bypass -File ops\windows\firewall.ps1`, then `Get-NetFirewallRule -DisplayName 'RINAAZ Dashboard (LAN)' | Get-NetFirewallPortFilter` shows TCP and your port, and `Get-NetFirewallRule -DisplayName 'RINAAZ Dashboard (LAN)'` shows Profile Private. Remove with `firewall.ps1 -Remove`.
+2. **At-startup task**: in an Administrator PowerShell run `task-install.ps1 -AtStartup` (enter your Windows password), restart the PC without logging in to anything else, wait two minutes, then from another device or after logging in run `status.ps1`: it must show a healthy server whose process started at boot (`(Get-Process python).StartTime`).
+3. **Real reboot**: install the default at-log-on task (`task-install.ps1`), restart Windows, log on, wait up to one minute, open `http://127.0.0.1:8000/` without running `start.ps1`; it must load. Then run `stop.ps1`, wait two minutes: it must stay stopped; restart Windows: it must be running again.
+4. **Second device**: with LAN mode, the rule from check 1 and the PC's address from `status.ps1`, open `http://<address>:8000/` on a phone on the same Wi-Fi, log in as the assistant, create an order, and see it on the PC. Confirm the phone cannot connect when it uses mobile data (the router is not forwarding the port).
+5. **Printer**: open an order, press Print order slip, choose the real printer with headers and footers off; repeat for a quotation and a customer statement. The slip and quotation must show no cost, margin or scrap, the business name must appear (set it under Settings > Business first).
+6. **12-hour session**: log in, leave the browser idle until 12 hours have passed; the next action must show the re-login dialog and keep the page. (Alternatively set `RINAAZ_SESSION_HOURS=1` in `rinaaz.env`, restart, and check after one hour; restore the value.)
+7. **Restore rehearsal on the real installation** (when no one is working): `restore.ps1` with no name, then `restore.ps1 -Name <newest backup>`, confirm the data and the `pre-restore-*` copy, as in docs/OPERATIONS.md section 7.
+8. **Excel**: export Orders and Reports from the app and open them in Excel; check the totals row calculates.
