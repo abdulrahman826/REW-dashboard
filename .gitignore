@@ -13,3 +13,5 @@ frontend/playwright-report
 frontend/*.tsbuildinfo
 *.env
 ops/**/*.local.*
+frontend/blob-report
+frontend/playwright/.cache
