@@ -248,7 +248,7 @@ def main(argv=None) -> int:
     if args.cmd != "create-user":
         return _backup_command(args)
     if not args.db:
-        raise SystemExit("Set RINAAZ_DB (or pass --db) to a sqlite URL outside the OneDrive folder; see backend/README.md")
+        raise SystemExit("Set RINAAZ_DB (or pass --db) to a sqlite URL outside the OneDrive folder; see docs/OPERATIONS.md")
     password = _read_password_stdin() if args.password_stdin else getpass.getpass("Password: ")
     create_user(args.db, args.username, args.role, password)
     print("created", args.username)
