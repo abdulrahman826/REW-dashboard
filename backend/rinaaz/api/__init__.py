@@ -4,10 +4,12 @@ import logging
 import time
 
 from fastapi import APIRouter, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.middleware.sessions import SessionMiddleware
 
 from rinaaz import logging_setup
+from rinaaz.api import errors
 from rinaaz.api import (audit, auth, backups, customers, dashboard, estimates, exports, jobs, payments, reference, reports,
                         scrap, settings, static, users)
 from rinaaz.config import ConfigError, sqlite_path
@@ -36,6 +38,8 @@ def create_app(database_url: str, secret_key: str, session_hours: int = 12, cloc
     app.state.options = {"db_path": db_path, **options, "session_hours": session_hours}
     app.state.session_hours, app.state.clock = session_hours, clock
     app.state.throttle = throttle if throttle is not None else LoginThrottle()
+
+    app.add_exception_handler(RequestValidationError, errors.validation_error)
 
     @app.exception_handler(Exception)
     async def server_error(request: Request, exc: Exception):

@@ -118,8 +118,7 @@ def add_payment(s: Session, user: User, *, customer_id: int, paid_on: date, amou
     """With job_id the linked part is min(amount, owed); the excess (or all of it) becomes a credit row."""
     amount = _positive_rupees(amount_rupees)
     _write_lock(s)
-    if s.get(Customer, customer_id) is None:
-        raise svc.NotFound(f"customer {customer_id}")
+    svc.get_customer(s, customer_id)        # a merged-away customer is hidden, as in the customer routes
     svc.check_mode(s, mode_id)
     linked = 0
     if job_id is not None:
@@ -142,8 +141,7 @@ def settle_oldest_first(s: Session, user: User, *, customer_id: int, paid_on: da
     """Apply a customer payment to the oldest open orders; any remainder is kept as unallocated credit."""
     remaining = _positive_rupees(amount_rupees)
     _write_lock(s)
-    if s.get(Customer, customer_id) is None:
-        raise svc.NotFound(f"customer {customer_id}")
+    svc.get_customer(s, customer_id)        # a merged-away customer is hidden, as in the customer routes
     svc.check_mode(s, mode_id)
     common = dict(customer_id=customer_id, paid_on=paid_on, mode_id=mode_id, note=note)
     made = []
@@ -178,8 +176,7 @@ def apply_credit(s: Session, user: User, customer_id: int) -> list[Payment]:
     """Move the customer's credit (oldest first) onto their oldest open orders. A credit row that fits moves whole
     (job_id set); one that is too big is split (reduced, plus a new linked row). Total collected never changes."""
     _write_lock(s)
-    if s.get(Customer, customer_id) is None:
-        raise svc.NotFound(f"customer {customer_id}")
+    svc.get_customer(s, customer_id)        # a merged-away customer is hidden, as in the customer routes
     credits = list(s.scalars(select(Payment).where(LIVE, Payment.customer_id == customer_id, Payment.job_id.is_(None))
                              .order_by(Payment.paid_on, Payment.id)))
     made = []

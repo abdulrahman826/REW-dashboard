@@ -15,6 +15,9 @@ Pieces = Annotated[int, Field(ge=1, le=1_000_000)]
 Rupees = Annotated[int, Field(ge=1, le=100_000_000)]
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+CustomerName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+Phone = Annotated[str, StringConstraints(strip_whitespace=True, max_length=32)]
+Place = Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)]
 
 
 # ---------- request models ----------
@@ -36,12 +39,12 @@ class OrderCalcIn(BaseModel):
 
 
 class JobIn(OrderCalcIn):
-    customer_name: str
+    customer_name: CustomerName
     order_date: date | None = None
     payment_mode_id: int | None = None
     paid: bool = False
     estimate_id: int | None = None
-    notes: str | None = None
+    notes: Note | None = None
 
 
 class JobPatch(BaseModel):
@@ -57,16 +60,16 @@ class JobPatch(BaseModel):
     scrap_per_kg: Rate | None = None
     amount_rupees: Rupees | None = None       # extra-cutting orders only
     payment_mode_id: int | None = None
-    notes: str | None = None
+    notes: Note | None = None            # null clears (also payment_mode_id); the other fields ignore null
 
 
 class ExtraIn(BaseModel):
-    customer_name: str
+    customer_name: CustomerName
     order_date: date | None = None
     amount_rupees: Rupees
     payment_mode_id: int | None = None
     paid: bool = False
-    notes: str | None = None
+    notes: Note | None = None
 
 
 class EstimateIn(BaseModel):
@@ -76,7 +79,7 @@ class EstimateIn(BaseModel):
     thickness_mm: Mm
     sell_per_kg: Price
     loss_share: Annotated[Decimal, Field(ge=0, lt=1)] = Decimal("0.3")
-    customer_name: str | None = None
+    customer_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = None
     note: Note | None = None
     density: Density | None = None            # owner only; omitted -> Material density
     sheet_cost_per_kg: Rate | None = None     # owner only; omit BOTH -> the owner's default rates (D-6)
@@ -105,13 +108,13 @@ class ScrapSaleIn(BaseModel):
 
 
 class DeleteIn(BaseModel):
-    reason: str
+    reason: Reason
 
 
 class CustomerIn(BaseModel):
-    name: str
-    phone: str | None = None
-    place: str | None = None
+    name: CustomerName
+    phone: Phone | None = None
+    place: Place | None = None
 
 
 class CustomerPatch(BaseModel):

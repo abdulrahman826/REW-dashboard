@@ -52,8 +52,8 @@ def _num(value) -> float | None:
 
 def _table(ws, top: int, cols: list[tuple], rows: list[list], live_flag: int | None = None) -> int:
     """Header at row `top`, one row per item, then a totals row (SUM formulas for columns flagged True). cols are
-    (header, width, number format, totalled). With `live_flag` (index of a Yes/No "Voided" column) the totals are
-    SUMIFs that skip voided rows. Returns the totals row number."""
+    (header, width, number format, totalled), where totalled "positive" sums only values above 0. With `live_flag`
+    (index of a Yes/No "Voided" column) the totals are SUMIFs that skip voided rows. Returns the totals row number."""
     for i, (header, width, _, _) in enumerate(cols, 1):
         _put(ws, top, i, header, bold=True)
         ws.column_dimensions[ws.cell(row=top, column=i).column_letter].width = width
@@ -68,6 +68,8 @@ def _table(ws, top: int, cols: list[tuple], rows: list[list], live_flag: int | N
             letter = ws.cell(row=top, column=i).column_letter
             if not rows:
                 formula = 0
+            elif totalled == "positive":      # an order measured over its sheet weight has no unsold scrap: count >= 0 only
+                formula = f'=SUMIF({letter}{top + 1}:{letter}{last},">0")'
             elif live_flag is None:
                 formula = f"=SUM({letter}{top + 1}:{letter}{last})"
             else:
@@ -107,7 +109,7 @@ ORDER_COLS = {                       # header: (width, number format, totalled)
     "Weight (kg)": (12, KG, False), "Price/kg": (11, MONEY, False), "Amount": (14, MONEY, True),
     "Paid": (14, MONEY, True), "Due": (14, MONEY, True), "Status": (9, None, False),
     "Sheet cost": (14, MONEY, True), "Margin": (14, MONEY, True),
-    "Est. unrealized scrap value": (18, MONEY, True), "Rates source": (13, None, False), "Notes": (36, None, False),
+    "Est. unrealized scrap value": (18, MONEY, "positive"), "Rates source": (13, None, False), "Notes": (36, None, False),
 }
 CUSTOMER_ORDER_COLS = ["No.", "Date", "Kind", "Size W x H (in)", "Thickness (mm)", "Pieces", "Weight (kg)", "Price/kg",
                        "Amount", "Paid", "Due", "Status"]

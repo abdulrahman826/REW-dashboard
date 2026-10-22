@@ -13,6 +13,7 @@ router = APIRouter()
 
 @router.get("/reports/summary")
 def report_summary(user: Owner, s: DB, start: date, end: date):
+    guarded(lambda: reports_svc.check_range(start, end))
     return reports_svc.summary(s, start, end)
 
 

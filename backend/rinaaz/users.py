@@ -27,7 +27,7 @@ def get(s: Session, user_id: int) -> User:
     return user
 
 
-def create_user(s: Session, actor: User, *, username: str, password: str, role: str) -> User:
+def create_user(s: Session, actor: User | None, *, username: str, password: str, role: str) -> User:
     username = (username or "").strip()
     if not 3 <= len(username) <= 64:
         raise ValueError("username must be 3-64 characters")
@@ -39,7 +39,8 @@ def create_user(s: Session, actor: User, *, username: str, password: str, role: 
     user = User(username=username, password_hash=hash_password(password), role=role)
     s.add(user)
     s.flush()
-    audit(s, actor, "user", user.id, "create", after={"username": username, "role": role, "active": True})
+    if actor is not None:           # the command line (actor None) bootstraps users outside the audit trail, as before
+        audit(s, actor, "user", user.id, "create", after={"username": username, "role": role, "active": True})
     return user
 
 

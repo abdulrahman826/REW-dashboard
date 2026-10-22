@@ -50,10 +50,19 @@ def customer_key(name: str) -> str:
     return " ".join(name.split()).lower()
 
 
+def get_customer(s: Session, customer_id: int, *, allow_merged: bool = False) -> Customer:
+    """The one customer lookup: a merged-away customer is hidden (NotFound) unless `allow_merged`."""
+    c = s.get(Customer, customer_id)
+    if c is None or (c.merged_into_id is not None and not allow_merged):
+        raise NotFound(f"customer {customer_id}")
+    return c
+
+
 def get_or_create_customer(s: Session, user: User, name: str) -> Customer:
     key = customer_key(name)
     if not key:
         raise ValueError("customer name is required")
+    _write_lock(s)         # a concurrent first order for the same new name waits here, then finds the row
     found = s.scalars(select(Customer).where(Customer.name_key == key)).first()
     if found:
         return found
@@ -221,11 +230,11 @@ def update_job(s: Session, user: User, job_id: int, **changes) -> Job:
 
 
 EXTRA_EDITABLE = ("order_date", "amount_rupees", "payment_mode_id", "notes")
+UNSET = object()        # payment_mode_id / notes: omitted = untouched, None = cleared
 
 
 def update_extra_cutting(s: Session, user: User, job_id: int, *, order_date: date | None = None,
-                         amount_rupees: int | None = None, payment_mode_id: int | None = None,
-                         notes: str | None = None) -> Job:
+                         amount_rupees: int | None = None, payment_mode_id=UNSET, notes=UNSET) -> Job:
     """Edit an extra-cutting order. Only the fields given are touched; profit stays equal to the amount; cash above a
     lowered amount becomes customer credit."""
     job = get_job(s, job_id)
@@ -235,11 +244,13 @@ def update_extra_cutting(s: Session, user: User, job_id: int, *, order_date: dat
         _require_int_amount(amount_rupees)
         if amount_rupees <= 0:
             raise ValueError("amount must be greater than 0")
-    if payment_mode_id is not None and payment_mode_id != job.payment_mode_id:   # an unchanged old mode is fine
+    if payment_mode_id not in (UNSET, None) and payment_mode_id != job.payment_mode_id:   # an unchanged old mode is fine
         check_mode(s, payment_mode_id)
     before = snapshot(job, JOB_FIELDS)
-    for k, v in (("order_date", order_date), ("payment_mode_id", payment_mode_id), ("notes", notes)):
-        if v is not None:
+    if order_date is not None:
+        job.order_date = order_date
+    for k, v in (("payment_mode_id", payment_mode_id), ("notes", notes)):
+        if v is not UNSET:
             setattr(job, k, v)
     if amount_rupees is not None:
         job.amount_paise, job.profit = amount_rupees * 100, Decimal(amount_rupees)
@@ -383,5 +394,5 @@ def order_draft(s: Session, estimate_id: int) -> dict:
 
 # Payment logic lives in rinaaz.payments; re-exported so existing callers keep working (bottom import: cycle).
 from rinaaz.payments import (LIVE, add_payment, apply_credit, customer_balance, detach_job_payments, dues,  # noqa: E402,F401
-                             job_status, list_payments, paid_paise, settle_oldest_first, trim_overpaid,
+                             job_status, list_payments, paid_paise, settle_oldest_first, trim_overpaid, _write_lock,
                              void_payment)

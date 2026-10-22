@@ -41,11 +41,7 @@ def list_customers(s: Session, q: str, limit: int, offset: int) -> dict:
             "total": total}
 
 
-def get_customer(s: Session, customer_id: int, *, allow_merged: bool = False) -> Customer:
-    c = s.get(Customer, customer_id)
-    if c is None or (c.merged_into_id is not None and not allow_merged):
-        raise svc.NotFound(f"customer {customer_id}")
-    return c
+get_customer = svc.get_customer
 
 
 def get_customer_detail(s: Session, user: User, customer_id: int) -> dict:

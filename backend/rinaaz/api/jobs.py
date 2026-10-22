@@ -63,6 +63,7 @@ def job_history(job_id: int, user: Owner, s: DB):
 def patch_job(job_id: int, body: JobPatch, user: Me, s: DB):
     assistant_no_owner_fields(user, body)
     changes = body.model_dump(exclude_none=True)
+    changes.update({k: getattr(body, k) for k in ("notes", "payment_mode_id") if k in body.model_fields_set})  # null clears
     job = guarded(lambda: svc.get_job(s, job_id))
     if job.kind == "extra_cutting":
         extra = set(changes) - set(svc.EXTRA_EDITABLE)

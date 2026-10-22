@@ -65,6 +65,10 @@ def evaluate(ws, formula):
         col, a, col2, b = m.groups()
         assert col == col2
         return fsum(ws[f"{col}{r}"].value or 0 for r in range(int(a), int(b) + 1))
+    m = re.fullmatch(r'=SUMIF\(([A-Z]+)(\d+):[A-Z]+(\d+),">0"\)', formula)      # sum of the positive values only
+    if m:
+        col, a, b = m.groups()
+        return fsum(v for r in range(int(a), int(b) + 1) if (v := ws[f"{col}{r}"].value or 0) > 0)
     m = re.fullmatch(r'=SUMIF\(([A-Z]+)(\d+):[A-Z]+(\d+),"([^"]+)",([A-Z]+)\d+:[A-Z]+\d+\)', formula)
     assert m, formula
     crit, a, b, want, col = m.groups()
@@ -145,11 +149,13 @@ def test_orders_totals_use_sum_formulas(api_owner, data):
     expected = {"Amount": sum(j["amount_rupees"] for j in items), "Paid": sum(j["paid_paise"] for j in items) / 100,
                 "Due": sum(j["due_paise"] for j in items) / 100, "Sheet cost": sum(opt(j["sheet_cost"]) or 0 for j in items),
                 "Margin": sum(opt(j["margin"]) or 0 for j in items),
-                "Est. unrealized scrap value": sum(opt(j["est_scrap_value"]) or 0 for j in items)}
+                "Est. unrealized scrap value": sum(max(opt(j["est_scrap_value"]) or 0, 0) for j in items)}
     assert total["No."].value == "Total" and total["No."].font.bold
     for header, want in expected.items():
         letter = total[header].column_letter
-        assert total[header].value == f"=SUM({letter}{first}:{letter}{last})"
+        clamped = header == "Est. unrealized scrap value"             # each order counts at >= 0, like the reports
+        assert total[header].value == (f'=SUMIF({letter}{first}:{letter}{last},">0")' if clamped
+                                       else f"=SUM({letter}{first}:{letter}{last})")
         assert total[header].number_format == MONEY_FMT
         assert evaluate(ws, total[header].value) == pytest.approx(want, abs=1e-6)
     assert total["Notes"].value is None and total["Customer"].value is None
@@ -393,7 +399,7 @@ def test_statement_unknown_or_merged_customer_is_404(api_owner, data):
 
 
 # ---------- formula injection ----------
-ALLOWED_FORMULA = re.compile(r"=SUM(IF)?\([A-Z]+\d+:[A-Z]+\d+(,\"[A-Za-z]+\",[A-Z]+\d+:[A-Z]+\d+)?\)")
+ALLOWED_FORMULA = re.compile(r"=SUM(IF)?\([A-Z]+\d+:[A-Z]+\d+(,\"[A-Za-z]+\",[A-Z]+\d+:[A-Z]+\d+|,\">0\")?\)")
 
 
 def all_cells(resp):

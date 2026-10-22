@@ -28,13 +28,17 @@ def _rupees(paise: int) -> Decimal:
     return Decimal(paise).scaleb(-2)
 
 
+def check_range(start: date, end: date) -> None:
+    if end <= start:
+        raise ValueError("end must be after start")
+
+
 def _periods(start: date, end: date, granularity: str) -> list[tuple[date, date]]:
     """Partition of [start, end) into day / 7-day (from start) / calendar-month buckets. The first and last bucket are
     clipped to start and end, so a series always adds up to the summary of the same range."""
     if granularity not in ("day", "week", "month"):
         raise ValueError("granularity must be day, week or month")
-    if end <= start:
-        raise ValueError("end must be after start")
+    check_range(start, end)
     out, a = [], start
     while a < end:
         if len(out) >= MAX_PERIODS:

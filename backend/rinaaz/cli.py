@@ -7,11 +7,10 @@ import getpass
 import os
 import sys
 
-from rinaaz import backup
+from rinaaz import backup, users
 from rinaaz.config import ConfigError, load_config, sqlite_path
 from rinaaz.db import init_db, make_engine, make_session_factory
-from rinaaz.models import User
-from rinaaz.security import hash_password
+from rinaaz.services import Conflict
 
 
 def create_user(db_url: str, username: str, role: str, password: str) -> None:
@@ -19,11 +18,12 @@ def create_user(db_url: str, username: str, role: str, password: str) -> None:
     try:
         init_db(engine)
         with make_session_factory(engine)() as s:
-            if s.query(User).filter_by(username=username).first():
+            try:
+                users.create_user(s, None, username=username, password=password, role=role)    # same rules as the API
+            except Conflict:
                 raise SystemExit(f"user {username!r} already exists")
-            if len(password) < 8:
-                raise SystemExit("password must be at least 8 characters")
-            s.add(User(username=username, password_hash=hash_password(password), role=role))
+            except ValueError as e:
+                raise SystemExit(str(e))
             s.commit()
     finally:
         engine.dispose()        # an idle pooled connection would keep the database file open (and block a restore)
