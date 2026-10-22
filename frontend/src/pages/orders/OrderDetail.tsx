@@ -211,7 +211,11 @@ function OrderView({ orderId }: { orderId: number }) {
             ) : null}
             <Row label="Payment mode">{modeName}</Row>
             <Row label="Notes">{job.notes || '-'}</Row>
-            {job.estimate_id != null ? <Row label="From estimate">#{job.estimate_id}</Row> : null}
+            {job.estimate_id != null ? (
+              <Row label="From estimate">
+                <Link to={`/estimates/${job.estimate_id}`}>#{job.estimate_id}</Link>
+              </Row>
+            ) : null}
             <Row label="Entered">{formatDateTime(job.created_at)}</Row>
           </dl>
         </section>

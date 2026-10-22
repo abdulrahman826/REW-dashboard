@@ -1,4 +1,4 @@
-import type { JobDetail, JobOut, PaymentOut, Reference } from '../api/types';
+import type { EstimateOut, JobDetail, JobOut, PaymentOut, Reference } from '../api/types';
 
 export const reference: Reference = {
   density: 8.2,
@@ -101,3 +101,55 @@ export const auditCreate = {
   after: { weight_kg: '10' },
   changes: [{ field: 'weight_kg', before: null, after: '10' }],
 };
+
+/** The workbook vector as the OWNER receives a stored estimate (decimal strings). Distinct rates so a leak is detectable. */
+export function estimate(over: Partial<EstimateOut> = {}): EstimateOut {
+  return {
+    id: 4,
+    customer_id: 7,
+    customer: 'Test Customer A',
+    created_at: '2026-10-20T09:30:00Z',
+    inputs: {
+      pieces: '2',
+      side_a_in: '9',
+      side_b_in: '88',
+      thickness_mm: '3',
+      sell_per_kg: '200',
+      loss_share: '0.3',
+      density: '8.2',
+      sheet_cost_per_kg: '86.37',
+      scrap_per_kg: '33.41',
+    },
+    results: {
+      total_weight_kg: '25.139562624',
+      usable_weight_kg: '17.5976938368',
+      loss_weight_kg: '7.5418687872',
+      sell_value: '3519.53876736',
+      material_cost: '2171.51',
+      margin: '1348.03',
+      est_scrap_value: '251.97',
+      margin_incl_est_scrap: '1600.00',
+    },
+    note: 'Internal note about the job',
+    converted_order_no: null,
+    ...over,
+  };
+}
+
+/** what an assistant receives: weights and the sell value only, no rates or density */
+export function estimateAsAssistant(e: EstimateOut = estimate()): EstimateOut {
+  const inputs = { ...e.inputs };
+  delete inputs.density;
+  delete inputs.sheet_cost_per_kg;
+  delete inputs.scrap_per_kg;
+  return {
+    ...e,
+    inputs,
+    results: {
+      total_weight_kg: e.results.total_weight_kg,
+      usable_weight_kg: e.results.usable_weight_kg,
+      loss_weight_kg: e.results.loss_weight_kg,
+      sell_value: e.results.sell_value,
+    },
+  };
+}

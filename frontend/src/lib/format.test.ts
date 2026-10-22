@@ -1,4 +1,11 @@
-import { formatDate, formatDateTime, formatKg, formatRupees, parseDecimalInput } from './format';
+import {
+  formatDate,
+  formatDateTime,
+  formatKg,
+  formatRupees,
+  formatRupeesWhole,
+  parseDecimalInput,
+} from './format';
 
 describe('formatRupees', () => {
   it('formats whole rupees with en-IN grouping and no decimals', () => {
@@ -105,5 +112,18 @@ describe('parseDecimalInput', () => {
     expect(parseDecimalInput('123456789012345678901234567890.123456789')).toBe(
       '123456789012345678901234567890.123456789',
     );
+  });
+});
+
+describe('formatRupeesWhole', () => {
+  it('rounds half up to whole rupees, from exact decimal strings', () => {
+    expect(formatRupeesWhole('3519.53876736')).toBe('₹3,520');
+    expect(formatRupeesWhole('2.5')).toBe('₹3');
+    expect(formatRupeesWhole('2.49999')).toBe('₹2');
+    expect(formatRupeesWhole('1000.4999999999999999')).toBe('₹1,000');
+    expect(formatRupeesWhole('1234')).toBe('₹1,234');
+    expect(formatRupeesWhole('0.4')).toBe('₹0');
+    expect(formatRupeesWhole('12345678.5')).toBe('₹1,23,45,679');
+    expect(formatRupeesWhole(3519.5)).toBe('₹3,520');
   });
 });

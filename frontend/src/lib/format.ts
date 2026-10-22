@@ -22,6 +22,16 @@ export function formatRupees(amount: number, unit: 'rupees' | 'paise' = 'rupees'
   return out.replace('-₹0', '₹0');
 }
 
+/**
+ * A money value shown as whole rupees, rounded half-up (the rule of bills and quotations). A decimal STRING is
+ * rounded by its digits, so '1000.4999999999999999' is not pushed to 1001 by float conversion.
+ */
+export function formatRupeesWhole(value: string | number): string {
+  const m = typeof value === 'string' ? /^(\d+)(?:\.(\d))?\d*$/.exec(value.trim()) : null;
+  if (m) return rupeeWhole.format(Number(m[1]) + (Number(m[2] ?? 0) >= 5 ? 1 : 0));
+  return rupeeWhole.format(Number(value));
+}
+
 export function formatKg(kg: number, withUnit = true): string {
   const out = kgFormat.format(kg).replace(/^-(0\.000)$/, '$1');
   return withUnit ? `${out} kg` : out;

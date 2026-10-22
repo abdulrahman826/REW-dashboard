@@ -40,6 +40,6 @@ describe('Nav', () => {
   });
 
   it('only lists sections that are built', () => {
-    expect(NAV_ITEMS.map((i) => i.to)).toEqual(['/orders', '/account']);
+    expect(NAV_ITEMS.map((i) => i.to)).toEqual(['/orders', '/estimates', '/account']);
   });
 });

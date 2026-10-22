@@ -61,4 +61,33 @@
   .card {
     break-inside: avoid;
   }
+  .quote-page {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+  .quote-sheet {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: #fff;
+    color: #000;
+  }
+  .quote-table {
+    display: table;
+    overflow: visible;
+  }
+  .quote-table th,
+  .quote-table td {
+    border-bottom: 1px solid #999;
+  }
+  .quote-table th {
+    border-bottom: 2px solid #000;
+  }
+  .quote-small {
+    color: #000;
+  }
+  .quote-sheet {
+    break-inside: avoid;
+  }
 }

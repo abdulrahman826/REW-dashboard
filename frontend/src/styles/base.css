@@ -773,6 +773,9 @@ h3 {
   display: flex;
   margin: 0;
 }
+.calc-figures {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
 .calc-figures dd {
   white-space: nowrap;
 }
@@ -863,5 +866,132 @@ h3 {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* ---------- estimates and quotation ---------- */
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: var(--space-5);
+  align-items: start;
+}
+.detail-grid .details {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.detail-grid .details dd {
+  text-align: right;
+  white-space: nowrap;
+}
+.note-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.banner .badge + span {
+  margin-left: var(--space-2);
+}
+
+.quote-page {
+  max-width: 800px;
+  margin: 0 auto;
+  padding: var(--space-4);
+}
+.quote-toolbar {
+  display: flex;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+.quote-sheet {
+  padding: var(--space-6);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+}
+.quote-head {
+  text-align: center;
+  padding-bottom: var(--space-3);
+  border-bottom: 2px solid var(--ink);
+}
+.quote-business {
+  display: block;
+  font-size: 22px;
+}
+.quote-title {
+  margin: var(--space-4) 0 0;
+  text-align: center;
+  font-size: var(--text-title);
+}
+.quote-mark {
+  margin: var(--space-1) 0 var(--space-4);
+  text-align: center;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.quote-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+  margin-bottom: var(--space-4);
+}
+.quote-meta p {
+  margin: 0;
+}
+.quote-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.quote-table th,
+.quote-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.quote-table th {
+  border-bottom: 2px solid var(--ink);
+  font-weight: 600;
+}
+.quote-table .num {
+  text-align: right;
+}
+.quote-total {
+  font-weight: 700;
+}
+.quote-small {
+  margin: var(--space-2) 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.quote-footer {
+  margin: var(--space-5) 0 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+  white-space: pre-line;
+}
+@media (max-width: 640px) {
+  .quote-sheet {
+    padding: var(--space-3);
+  }
+  .quote-table {
+    display: block;
+    overflow-x: auto;
+  }
+}
+@media (max-width: 420px) {
+  .quote-sheet {
+    padding: var(--space-3) var(--space-2);
+  }
+  .quote-table th,
+  .quote-table td {
+    padding: var(--space-2) 3px;
+    font-size: 13px;
+  }
+  .quote-table td {
+    white-space: nowrap;
   }
 }
