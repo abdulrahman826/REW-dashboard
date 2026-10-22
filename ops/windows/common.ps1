@@ -153,3 +153,40 @@ Start-Sleep -Milliseconds 500
     $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $enc -WindowStyle Hidden -Wait -PassThru
     return ($p.ExitCode -eq 0)
 }
+
+function Get-FreePort {
+    $t = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0); $t.Start(); $p = $t.LocalEndpoint.Port; $t.Stop()
+    return $p
+}
+
+# Run `python -m rinaaz.cli <args>` from the installed app with the installation's env file; captures stdout+stderr.
+# Returns @{ Code = <exit code>; Out = <text> }. Nothing is echoed.
+function Invoke-RinaazCli {
+    param([Parameter(Mandatory)]$Layout, [Parameter(Mandatory)][string[]]$CliArgs)
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = $Layout.Python
+    $psi.Arguments = '-m rinaaz.cli ' + (($CliArgs | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' ')
+    $psi.WorkingDirectory = $Layout.Backend
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $psi.EnvironmentVariables['RINAAZ_ENV_FILE'] = $Layout.EnvFile
+    $psi.EnvironmentVariables['PYTHONUTF8'] = '1'
+    $proc = [Diagnostics.Process]::Start($psi)
+    $so = $proc.StandardOutput.ReadToEndAsync()
+    $se = $proc.StandardError.ReadToEnd()
+    $proc.WaitForExit()
+    $text = (($so.Result + "`n" + $se) -split "`r?`n" | Where-Object { $_.Trim() }) -join "`n"
+    return @{ Code = $proc.ExitCode; Out = $text }
+}
+
+# stop.ps1 leaves run\stopped.flag so the scheduled task does not revive a server that was stopped on purpose.
+# A flag older than the last boot is stale (the PC was restarted since) and is ignored.
+function Test-StoppedOnPurpose {
+    param([Parameter(Mandatory)]$Layout)
+    $f = Join-Path $Layout.run 'stopped.flag'
+    if (-not (Test-Path -LiteralPath $f)) { return $false }
+    $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+    if ((Get-Item -LiteralPath $f).LastWriteTime -gt $boot) { return $true }
+    Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
+    return $false
+}

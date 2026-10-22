@@ -213,6 +213,11 @@ def _backup_command(args) -> int:
     return 0
 
 
+def _read_password_stdin() -> str:
+    """One line from stdin as bytes: utf-8-sig drops a BOM (PowerShell/.NET pipes add one); only the line end is stripped."""
+    return sys.stdin.buffer.readline().decode("utf-8-sig").removesuffix("\n").removesuffix("\r")
+
+
 def main(argv=None) -> int:
     if os.environ.get("RINAAZ_ENV_FILE"):
         try:
@@ -244,7 +249,7 @@ def main(argv=None) -> int:
         return _backup_command(args)
     if not args.db:
         raise SystemExit("Set RINAAZ_DB (or pass --db) to a sqlite URL outside the OneDrive folder; see backend/README.md")
-    password = sys.stdin.readline().rstrip("\r\n") if args.password_stdin else getpass.getpass("Password: ")
+    password = _read_password_stdin() if args.password_stdin else getpass.getpass("Password: ")
     create_user(args.db, args.username, args.role, password)
     print("created", args.username)
     return 0

@@ -4,6 +4,8 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\common.ps1"
 $L = Get-RinaazLayout (Get-RinaazHome $HomeDir)
 try {
+    New-Item -ItemType Directory -Force -Path $L.run | Out-Null
+    Set-Content -LiteralPath (Join-Path $L.run 'stopped.flag') -Value (Get-Date -Format o)      # keeps the scheduled task from reviving it
     $sp = Get-ServerPid $L.PidFile
     if (-not $sp) {
         if (Test-Path -LiteralPath $L.PidFile) { Remove-Item -LiteralPath $L.PidFile -Force; Write-Step ok 'removed a stale pid file' }

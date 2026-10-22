@@ -1,5 +1,5 @@
 # Start the RINAAZ server (hidden background process by default; -Foreground keeps it in this console).
-param([string]$HomeDir, [int]$Port, [switch]$Foreground)
+param([string]$HomeDir, [int]$Port, [switch]$Foreground, [switch]$Scheduled)   # -Scheduled: started by Task Scheduler; honours an intentional stop.ps1
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\common.ps1"
 $L = Get-RinaazLayout (Get-RinaazHome $HomeDir)
@@ -7,6 +7,8 @@ try {
     if (-not (Test-Path -LiteralPath $L.EnvFile) -or -not (Test-Path -LiteralPath $L.Python)) {
         Write-Step FAIL "not installed at $($L.Home); run install.ps1 first."; exit 1
     }
+    if ($Scheduled -and (Test-StoppedOnPurpose $L)) { Write-Step skip 'the server was stopped on purpose (stop.ps1); run start.ps1 to start it again.'; exit 0 }
+    Remove-Item -LiteralPath (Join-Path $L.run 'stopped.flag') -Force -ErrorAction SilentlyContinue
     $cfg = Read-EnvFile $L.EnvFile
     $p = if ($PSBoundParameters.ContainsKey('Port')) { $Port } elseif ($cfg['RINAAZ_PORT']) { [int]$cfg['RINAAZ_PORT'] } else { 8000 }
     $bind = if ($cfg['RINAAZ_HOST']) { $cfg['RINAAZ_HOST'] } else { '127.0.0.1' }

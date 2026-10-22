@@ -107,6 +107,25 @@ def test_doctor_bad_config(home):
     assert out.returncode == 2 and "RINAAZ_SECRET" in out.stderr and "short" not in out.stderr.replace("RINAAZ_SECRET", "")
 
 
+def test_create_user_stdin_strips_bom_and_only_the_newline(home, monkeypatch):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("RINAAZ_")}
+    env["RINAAZ_ENV_FILE"] = str(home / "rinaaz.env")
+    for user, raw in (("Test User A", b"\xef\xbb\xbfa-long-enough-pw\r\n"), ("Test User B", " sp\u00e4ce pw ".encode() + b"\n")):
+        done = subprocess.run([sys.executable, "-m", "rinaaz.cli", "create-user", user, "owner", "--password-stdin"],
+                              cwd=BACKEND, env=env, input=raw, capture_output=True, timeout=60)
+        assert done.returncode == 0, done.stderr
+    from fastapi.testclient import TestClient
+    from rinaaz import envfile
+    from rinaaz.api import create_app_from_config
+    from rinaaz.config import load_config
+    for k in [k for k in os.environ if k.startswith("RINAAZ_")]:
+        monkeypatch.delenv(k)
+    envfile.apply(str(home / "rinaaz.env"), os.environ)
+    with TestClient(create_app_from_config(load_config())) as c:
+        assert c.post("/api/login", json={"username": "Test User A", "password": "a-long-enough-pw"}).status_code == 200
+        assert c.post("/api/login", json={"username": "Test User B", "password": " sp\u00e4ce pw "}).status_code == 200
+
+
 def wait_for(url, proc, seconds=30):
     end = time.time() + seconds
     while time.time() < end:
