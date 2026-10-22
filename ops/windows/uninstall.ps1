@@ -24,7 +24,7 @@ try {
         Remove-Item -LiteralPath $L.Home -Recurse -Force
         Write-Step ok "everything under $($L.Home) was deleted"
     } else {
-        foreach ($n in 'app', 'app.previous', 'venv', 'run') {
+        foreach ($n in 'app', 'app.previous', 'venv', 'run', 'ops') {
             $d = Join-Path $L.Home $n
             if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force; Write-Step ok "removed $d" }
         }

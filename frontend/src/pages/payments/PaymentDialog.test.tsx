@@ -119,6 +119,36 @@ describe('PaymentDialog', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('after a lost reply shows the advice, and Save again reuses the Idempotency-Key until a field changes', async () => {
+    const user = userEvent.setup();
+    let attempt = 0;
+    const { calls } = setup({
+      'POST /payments': () => {
+        attempt += 1;
+        if (attempt <= 2) throw new TypeError('connection reset');
+        return { status: 201, body: { payments: [payment({})], credit_created_paise: 0 } };
+      },
+    });
+    await screen.findByRole('dialog');
+    await user.type(screen.getByLabelText(/amount received/i), '500');
+    await user.click(screen.getByRole('button', { name: 'Save payment' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The server may have received this. Check the payments/orders list before saving again - pressing Save again is safe and will not create a duplicate.',
+    );
+    await user.click(screen.getByRole('button', { name: 'Save payment' }));
+    await waitFor(() => expect(attempt).toBe(2));
+    await user.type(screen.getByLabelText(/amount received/i), '0');
+    await user.click(screen.getByRole('button', { name: 'Save payment' }));
+    await screen.findByRole('dialog', { name: 'Payment recorded' });
+    const keys = calls
+      .filter((c) => c.key === 'POST /payments')
+      .map((c) => (c.init?.headers as Record<string, string>)['Idempotency-Key']);
+    expect(keys).toHaveLength(3);
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
   it('without an order it applies to the oldest open orders and offers no choice', async () => {
     setup({}, { job: null });
     expect(await screen.findByRole('dialog', { name: 'Add payment' })).toBeInTheDocument();

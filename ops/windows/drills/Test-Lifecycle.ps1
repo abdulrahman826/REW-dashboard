@@ -105,6 +105,25 @@ try {
     Check 'env file (secret) unchanged' ((Get-FileHash $L.EnvFile).Hash -eq $envHash)
     Check 'database unchanged' ((Get-FileHash $L.Db).Hash -eq $dbHash)
 
+    Write-Host '== the scheduled tasks run a copy of the scripts in <home>\ops (the repository may move)'
+    Check 'install copied the scripts to <home>\ops, without the drills' ((Test-Path -LiteralPath (Join-Path $L.Ops 'start.ps1')) -and (Test-Path -LiteralPath (Join-Path $L.Ops 'backup.ps1')) -and -not (Test-Path -LiteralPath (Join-Path $L.Ops 'drills')))
+    Remove-Item -LiteralPath (Join-Path $L.Ops 'status.ps1') -Force
+    $rc = Invoke-Ops 'update.ps1' @{ HomeDir = $HomeDir; Port = $Port; SkipBuild = $true }
+    Check 'update exits 0 and the server is healthy' ($rc -eq 0 -and (Invoke-RestMethod "$base/api/health").status -eq 'ok')
+    Check 'update refreshed the copy in <home>\ops' (Test-Path -LiteralPath (Join-Path $L.Ops 'status.ps1'))
+    $before = @(Get-ChildItem -LiteralPath $ops -File).Count
+    $rc = Invoke-Ops 'build.ps1' @{ HomeDir = $HomeDir; BuildDir = (Split-Path $ops -Parent | Split-Path -Parent) }
+    Check 'build.ps1 refuses a build folder that is the repository' ($rc -eq 1 -and $script:allOutput.ToString().Contains('refusing to build') -and @(Get-ChildItem -LiteralPath $ops -File).Count -eq $before)
+    $rc = Invoke-Ops 'build.ps1' @{ HomeDir = $HomeDir; BuildDir = ([IO.Path]::GetPathRoot($ops)) }
+    Check 'build.ps1 refuses a drive root' ($rc -eq 1)
+    $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $L.Python; $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true
+    $psi.Arguments = '-c "import sys; print(sys.argv[1])" ' + (ConvertTo-ArgText @('C:\a b\'))
+    $pr = [Diagnostics.Process]::Start($psi); $q = $pr.StandardOutput.ReadToEnd().Trim(); $pr.WaitForExit()
+    Check 'argument quoting keeps a trailing backslash' ($q -eq 'C:\a b\') "(got '$q')"
+
+    $rc = Invoke-Ops 'stop.ps1' @{ HomeDir = $HomeDir }        # the running server keeps its log open
+    Check 'stop after the update exits 0' ($rc -eq 0)
+
     Write-Host '== secret hygiene'
     $leaks = @()
     if ($script:allOutput.ToString().Contains($secret)) { $leaks += 'script output' }

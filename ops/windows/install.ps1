@@ -23,7 +23,7 @@ function Invoke-Cli {
         $vars.PYTHONIOENCODING = 'utf-8-sig'; $vars.Remove('PYTHONUTF8')
         $psi = New-Object Diagnostics.ProcessStartInfo
         $psi.FileName = $L.Python
-        $psi.Arguments = '-m rinaaz.cli ' + (($CliArgs | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' ')
+        $psi.Arguments = '-m rinaaz.cli ' + (ConvertTo-ArgText $CliArgs)
         $psi.WorkingDirectory = $L.Backend
         $psi.UseShellExecute = $false
         $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true

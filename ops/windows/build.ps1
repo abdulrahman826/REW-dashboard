@@ -4,6 +4,16 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\common.ps1"
 $L = Get-RinaazLayout (Get-RinaazHome $HomeDir)
 try {
+    # the build folder is emptied with Remove-Item -Recurse: only ever a folder inside %TEMP% or <home>\build
+    $bd = [IO.Path]::GetFullPath($BuildDir).TrimEnd('\')
+    $inside = { param($root) $r = [IO.Path]::GetFullPath($root).TrimEnd('\') + '\'; $bd.StartsWith($r, [StringComparison]::OrdinalIgnoreCase) -and $bd.Length -gt $r.Length }
+    $repo = $L.Repo.TrimEnd('\')
+    $repoRelated = ($bd -ieq $repo) -or $bd.StartsWith($repo + '\', [StringComparison]::OrdinalIgnoreCase) -or $repo.StartsWith($bd + '\', [StringComparison]::OrdinalIgnoreCase)
+    if ($repoRelated -or -not ((& $inside $env:TEMP) -or (& $inside (Join-Path $L.Home 'build')))) {
+        Write-Step FAIL "refusing to build in '$BuildDir': that folder is emptied first, so it must be inside $env:TEMP or $(Join-Path $L.Home 'build'), and never the repository, a drive root or a folder containing the repository."
+        exit 1
+    }
+    $BuildDir = $bd
     $nv = $null
     if (Get-Command node -ErrorAction SilentlyContinue) { $nv = (& node --version) }
     if (-not $nv -or [int](($nv -replace '^v', '') -split '\.')[0] -lt 20) {

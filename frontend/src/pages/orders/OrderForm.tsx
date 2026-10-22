@@ -23,6 +23,7 @@ import { Spinner } from '../../components/Spinner';
 import { useToast } from '../../components/Toast';
 import { UnsavedGuard, useLeaveNavigation } from '../../components/UnsavedGuard';
 import { todayISO } from '../../lib/dates';
+import { submitErrorMessage, useIdempotencyKey } from '../../lib/idempotency';
 import { formatKg } from '../../lib/format';
 import NotFound from '../NotFound';
 import { CalcPanel } from './CalcPanel';
@@ -218,6 +219,7 @@ function OrderFormBody({
   const [confirmCancel, setConfirmCancel] = useState(false);
   const createOrder = useCreateOrder();
   const createExtra = useCreateExtraOrder();
+  const idem = useIdempotencyKey();
   const updateOrder = useUpdateOrder(job?.id ?? 0);
   const busy = createOrder.isPending || createExtra.isPending || updateOrder.isPending;
 
@@ -253,6 +255,7 @@ function OrderFormBody({
       return;
     }
     const onSuccess = (saved: JobOut) => {
+      idem.reset();
       if (editing) {
         toast.success(`Order #${saved.order_no} saved`);
         leaveTo(`/orders/${saved.id}`);
@@ -273,12 +276,17 @@ function OrderFormBody({
     const onError = (error: unknown) => {
       const mapped = error instanceof ApiError ? mapServerErrors(error.fieldErrors) : {};
       setServerErrors(mapped);
-      setFormError(errorMessage(error));
+      setFormError(editing ? errorMessage(error) : submitErrorMessage(error));
       focusFirst(mapped);
     };
     if (editing) updateOrder.mutate(patchPayload(values, baseline, isOwner), { onSuccess, onError });
-    else if (values.extra) createExtra.mutate(extraPayload(values), { onSuccess, onError });
-    else createOrder.mutate(createPayload(values, isOwner, estimate?.id ?? null), { onSuccess, onError });
+    else if (values.extra) {
+      const body = extraPayload(values);
+      createExtra.mutate({ body, idempotencyKey: idem.keyFor(body) }, { onSuccess, onError });
+    } else {
+      const body = createPayload(values, isOwner, estimate?.id ?? null);
+      createOrder.mutate({ body, idempotencyKey: idem.keyFor(body) }, { onSuccess, onError });
+    }
   };
 
   const onSubmit = (e: FormEvent) => {

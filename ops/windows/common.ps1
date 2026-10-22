@@ -11,13 +11,16 @@ function Get-RinaazHome {
     if ($HomeDir) { $h = $HomeDir }
     elseif ($env:RINAAZ_HOME) { $h = $env:RINAAZ_HOME }
     else { $h = Join-Path $env:LOCALAPPDATA 'rew-dashboard' }
-    return [IO.Path]::GetFullPath($h)
+    $full = [IO.Path]::GetFullPath($h)
+    if ($full.Length -gt 3) { $full = $full.TrimEnd('\') }     # a trailing backslash would break quoted arguments
+    return $full
 }
 
 function Get-RinaazLayout {
     param([Parameter(Mandatory)][string]$RootDir)
     $d = @{ Home = $RootDir }
     foreach ($n in 'app', 'venv', 'data', 'backups', 'logs', 'config', 'run') { $d[$n] = Join-Path $RootDir $n }
+    $d.Ops = Join-Path $RootDir 'ops'           # copy of ops\windows that the scheduled tasks run (the repository may move)
     $d.Python = Join-Path $RootDir 'venv\Scripts\python.exe'
     $d.Backend = Join-Path $RootDir 'app\backend'
     $d.Dist = Join-Path $RootDir 'app\frontend\dist'
@@ -27,6 +30,28 @@ function Get-RinaazLayout {
     $d.Db = Join-Path $RootDir 'data\rinaaz.db'
     $d.Repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
     return $d
+}
+
+# Quote arguments for a child process command line (Windows rules: double the backslashes before a quote and at the
+# end of an argument), so a path such as 'C:\My Folder\' survives.
+function ConvertTo-ArgText {
+    param([string[]]$Arguments)
+    return (($Arguments | ForEach-Object {
+        $a = $_ -replace '(\\*)"', '$1$1\"'
+        $a = $a -replace '(\\+)$', '$1$1'
+        '"' + $a + '"'
+    }) -join ' ')
+}
+
+# Copy ops\windows (without the drills) to <home>\ops, so the scheduled tasks do not depend on where the repository is.
+function Sync-Ops {
+    param([Parameter(Mandatory)]$Layout)
+    $src = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\')
+    if ($src -ieq $Layout.Ops.TrimEnd('\')) { return }          # already running from the copy
+    New-Item -ItemType Directory -Force -Path $Layout.Ops | Out-Null
+    & robocopy.exe $src $Layout.Ops /MIR /XD drills /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "robocopy of the ops scripts failed ($LASTEXITCODE)" }
+    Write-Step ok "scripts copied to $($Layout.Ops) (the scheduled tasks run these)"
 }
 
 function Read-EnvFile {
@@ -165,7 +190,7 @@ function Invoke-RinaazCli {
     param([Parameter(Mandatory)]$Layout, [Parameter(Mandatory)][string[]]$CliArgs)
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = $Layout.Python
-    $psi.Arguments = '-m rinaaz.cli ' + (($CliArgs | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' ')
+    $psi.Arguments = '-m rinaaz.cli ' + (ConvertTo-ArgText $CliArgs)
     $psi.WorkingDirectory = $Layout.Backend
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true

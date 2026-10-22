@@ -15,7 +15,7 @@ import type {
   OrderDraft,
   Page,
 } from '../types';
-import { invalidateMoney } from './invalidate';
+import { invalidateMoney, type Keyed } from './invalidate';
 
 export function useOrders(query: JobsQuery) {
   return useQuery({
@@ -83,7 +83,8 @@ export function useCalcOrder(payload: CalcOrderRequest | null) {
 export function useCreateOrder() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: JobCreate) => api.post<JobOut>('/jobs', body),
+    mutationFn: ({ body, idempotencyKey }: Keyed<JobCreate>) =>
+      api.post<JobOut>('/jobs', body, { idempotencyKey }),
     onSuccess: () => invalidateMoney(queryClient),
   });
 }
@@ -91,7 +92,8 @@ export function useCreateOrder() {
 export function useCreateExtraOrder() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: ExtraJobCreate) => api.post<JobOut>('/jobs/extra', body),
+    mutationFn: ({ body, idempotencyKey }: Keyed<ExtraJobCreate>) =>
+      api.post<JobOut>('/jobs/extra', body, { idempotencyKey }),
     onSuccess: () => invalidateMoney(queryClient),
   });
 }

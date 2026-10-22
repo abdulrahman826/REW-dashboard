@@ -38,6 +38,17 @@ describe('requests', () => {
     expect(init?.method).toBe('GET');
   });
 
+  it('sends the Idempotency-Key header only when a key is given', async () => {
+    const ok = { body: { ok: true } };
+    const fetchFn = stubFetch(ok, ok);
+    await api.post('/x', { a: 1 }, { idempotencyKey: 'key-1' });
+    await api.post('/x', { a: 1 });
+    const header = (i: number) =>
+      (fetchFn.mock.calls[i]![1]!.headers as Record<string, string>)['Idempotency-Key'];
+    expect(header(0)).toBe('key-1');
+    expect(header(1)).toBeUndefined();
+  });
+
   it('sends JSON bodies with the right method', async () => {
     const ok = { body: { ok: true } };
     const fetchFn = stubFetch(ok, ok, ok, ok);

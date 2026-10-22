@@ -8,7 +8,7 @@ describe('report period (URL state)', () => {
     const s = parse('');
     expect(s.tab).toBe('daily');
     expect(reportRange(s)).toEqual({ start: '2026-10-22', end: '2026-10-23', granularity: 'day' });
-    expect(toSearchParams(s).toString()).toBe('');
+    expect(toSearchParams(s, today).toString()).toBe('');
   });
 
   it('daily: a chosen date is a one-day half-open range', () => {
@@ -57,7 +57,7 @@ describe('report period (URL state)', () => {
     expect(s.month).toBe('2026-10');
     expect(s.gran).toBe('day');
     const custom = parse('tab=custom&from=2026-09-01&to=2026-10-05&gran=week&date=2026-10-02');
-    expect(toSearchParams(custom).toString()).toBe('tab=custom&from=2026-09-01&to=2026-10-05&gran=week');
+    expect(toSearchParams(custom, today).toString()).toBe('tab=custom&from=2026-09-01&to=2026-10-05&gran=week');
   });
 
   it('builds the print route with the API range', () => {

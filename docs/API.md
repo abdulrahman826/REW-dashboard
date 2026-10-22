@@ -93,7 +93,10 @@ All report endpoints: owner. Range is `start <= date < end` (end exclusive).
 `GET /audit?entity&entity_id&user_id&action&start&end&limit&offset` (`start` inclusive and `end` exclusive are dates in the **server's local timezone**; `at` is UTC) -> `{items:[{id,at,user,entity,entity_id,action,before,after,changes:[{field,before,after}]}], total}`; newest first. Entities: job, payment, customer, estimate, scrap_sale, setting, user, backup.
 
 ## Backups (owner)
-`GET /backups` -> `[{name,created_at,size_bytes,sha256,verified,schema_version}]`; `POST /backups` -> 201 and the new item (integrity-checked), plus `copy_error` when the backup was made but the copy to the second folder failed; 503 when backups are not configured; `GET /backups/{name}/download` (file); restore is offline only (see docs/OPERATIONS.md).
+`GET /backups` -> `[{name,created_at,size_bytes,sha256,verified,schema_version}]`; `POST /backups` -> 201 and the new item (integrity-checked), plus `copy_error` when the backup was made but the copy to the second folder failed; 503 when backups are not configured; `GET /backups/{name}/download` (file); restore is offline only (see docs/OPERATIONS.md). A download is written to the audit log (entity `backup`, action `download`, name only).
+
+## Idempotency (money-creating POSTs)
+`POST /payments`, `/jobs`, `/jobs/extra` and `/scrap-sales` accept an optional `Idempotency-Key` header (any string up to 200 characters; the web app sends a UUID per submit attempt and reuses it when the user retries the same unchanged form). The first request runs normally and its (role-masked) reply is stored with the key in the same transaction as the write. The same key from the same user on the same route with the same body returns the stored reply and status with `Idempotency-Replayed: true` and writes nothing; the same key with a different body, route or user is `422 key reused with different request`. A failed request stores nothing. Keys expire after 24 hours (purged on the next keyed write). Without the header nothing changes.
 
 ## Static
 Everything outside `/api` serves the built frontend (`RINAAZ_FRONTEND_DIST`, normally `frontend/dist`); only `GET`/`HEAD` (other methods -> 405).

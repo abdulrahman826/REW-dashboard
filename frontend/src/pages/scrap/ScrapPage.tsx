@@ -17,6 +17,7 @@ import { Table, type Column } from '../../components/Table';
 import { Tile } from '../../components/Tile';
 import { useToast } from '../../components/Toast';
 import { addDaysISO, todayISO } from '../../lib/dates';
+import { submitErrorMessage, useIdempotencyKey } from '../../lib/idempotency';
 import { formatDate, formatKg, formatRupees } from '../../lib/format';
 import {
   hasFilters,
@@ -237,6 +238,7 @@ export default function ScrapPage() {
 function SaleForm() {
   const toast = useToast();
   const create = useCreateScrapSale();
+  const idem = useIdempotencyKey();
   const [date, setDate] = useState(todayISO());
   const [weight, setWeight] = useState('');
   const [amount, setAmount] = useState('');
@@ -256,31 +258,35 @@ function SaleForm() {
     setFormError(null);
     setServerErrors({});
     if (!body) return;
-    create.mutate(body, {
-      onSuccess: () => {
-        toast.success(
-          `Scrap sale recorded: ${formatKg(Number(body.weight_kg))} for ${formatRupees(body.amount_rupees)}`,
-        );
-        // ready for the next sale: the date stays, the rest is cleared
-        setWeight('');
-        setAmount('');
-        setBuyer('');
-        setNote('');
-        setSubmitted(false);
-        formRef.current?.querySelector<HTMLInputElement>('[data-first]')?.focus();
-      },
-      onError: (err) => {
-        const mapped: Partial<Record<ScrapField, string>> = {};
-        if (err instanceof ApiError && err.fieldErrors) {
-          for (const [field, message] of Object.entries(err.fieldErrors)) {
-            const key = SERVER_FIELDS[field];
-            if (key) mapped[key] = message;
+    create.mutate(
+      { body, idempotencyKey: idem.keyFor(body) },
+      {
+        onSuccess: () => {
+          idem.reset();
+          toast.success(
+            `Scrap sale recorded: ${formatKg(Number(body.weight_kg))} for ${formatRupees(body.amount_rupees)}`,
+          );
+          // ready for the next sale: the date stays, the rest is cleared
+          setWeight('');
+          setAmount('');
+          setBuyer('');
+          setNote('');
+          setSubmitted(false);
+          formRef.current?.querySelector<HTMLInputElement>('[data-first]')?.focus();
+        },
+        onError: (err) => {
+          const mapped: Partial<Record<ScrapField, string>> = {};
+          if (err instanceof ApiError && err.fieldErrors) {
+            for (const [field, message] of Object.entries(err.fieldErrors)) {
+              const key = SERVER_FIELDS[field];
+              if (key) mapped[key] = message;
+            }
           }
-        }
-        setServerErrors(mapped);
-        setFormError(errorMessage(err));
+          setServerErrors(mapped);
+          setFormError(submitErrorMessage(err));
+        },
       },
-    });
+    );
   };
 
   return (

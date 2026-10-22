@@ -39,7 +39,6 @@ try {
         if ($answer -cne 'RESTORE') { Write-Step skip 'cancelled; nothing was changed.'; exit 2 }
     }
 
-    $wasRunning = [bool](Get-ServerPid $L.PidFile)
     & "$PSScriptRoot\stop.ps1" @ops
     if ($LASTEXITCODE -ne 0) { Write-Step FAIL 'could not stop the server; nothing was changed.'; exit 1 }
 

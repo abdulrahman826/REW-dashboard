@@ -70,6 +70,7 @@ try {
     Check 'MultipleInstances = IgnoreNew' ($s.MultipleInstances -eq 'IgnoreNew')
     Check 'start when available, battery friendly off (runs on battery)' ($s.StartWhenAvailable -and -not $s.DisallowStartIfOnBatteries -and -not $s.StopIfGoingOnBatteries)
     $args0 = $t.Actions[0].Arguments
+    Check 'action runs the copy in <home>\ops, not the repository' ($args0 -like "*`"$HomeDir\ops\start.ps1`"*" -and $args0 -notlike "*$ops*")
     Check 'action: hidden powershell, start.ps1 -Foreground -Scheduled' ($t.Actions[0].Execute -eq 'powershell.exe' -and $args0 -match '-WindowStyle Hidden' -and $args0 -match 'start\.ps1' -and $args0 -match '-Foreground -Scheduled' -and $args0 -match '-NoProfile -ExecutionPolicy Bypass')
 
     Write-Host '== Scenario A: task starts the server, kill the recorded PID, the task starts it again'

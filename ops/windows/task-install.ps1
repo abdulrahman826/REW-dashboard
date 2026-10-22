@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 try {
     $L = Get-RinaazLayout (Get-RinaazHome $HomeDir)
     $me = "$env:USERDOMAIN\$env:USERNAME"
-    $argText = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $PSScriptRoot 'start.ps1') + '" -Foreground -Scheduled -HomeDir "' + $L.Home + '"'
+    $argText = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $L.Ops 'start.ps1') + '" -Foreground -Scheduled -HomeDir "' + $L.Home + '"'
     if ($Port) { $argText += " -Port $Port" }
     $when = if ($AtStartup) { 'at system start-up (runs whether or not anyone is logged on)' } else { "when $me logs on" }
 
@@ -26,6 +26,7 @@ try {
         exit 1
     }
 
+    Sync-Ops $L                                   # the task runs the copy in <home>\ops, not the repository
     $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argText -WorkingDirectory $L.Home
     $settings = New-ScheduledTaskSettingsSet -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) `
         -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries

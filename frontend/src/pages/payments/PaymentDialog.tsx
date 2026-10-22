@@ -3,7 +3,6 @@ import { ApiError } from '../../api/client';
 import { useCreatePayment } from '../../api/hooks/payments';
 import { useReference } from '../../api/hooks/reference';
 import type { PaymentCreate, PaymentCreated } from '../../api/types';
-import { errorMessage } from '../../components/ErrorState';
 import { FormField } from '../../components/FormField';
 import { Modal } from '../../components/Modal';
 import { Money } from '../../components/Money';
@@ -11,6 +10,7 @@ import { NumberField } from '../../components/NumberField';
 import { Select } from '../../components/Select';
 import { useToast } from '../../components/Toast';
 import { isISODate, todayISO } from '../../lib/dates';
+import { submitErrorMessage, useIdempotencyKey } from '../../lib/idempotency';
 import { formatDate, formatRupees } from '../../lib/format';
 
 export interface PaymentTargetOrder {
@@ -45,6 +45,7 @@ function PaymentBody({ customer, job, onClose }: Omit<Props, 'open'>) {
   const toast = useToast();
   const reference = useReference();
   const create = useCreatePayment();
+  const idem = useIdempotencyKey();
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(todayISO());
   const [modeId, setModeId] = useState(job?.payment_mode_id ? String(job.payment_mode_id) : '');
@@ -81,23 +82,27 @@ function PaymentBody({ customer, job, onClose }: Omit<Props, 'open'>) {
       job_id: target === 'order' && job ? job.id : null,
       note: note.trim() || null,
     };
-    create.mutate(body, {
-      onSuccess: (r) => {
-        setResult(r);
-        toast.success('Payment recorded');
-      },
-      onError: (e2) => {
-        const mapped: Partial<Record<FieldKey, string>> = {};
-        if (e2 instanceof ApiError && e2.fieldErrors) {
-          for (const [field, message] of Object.entries(e2.fieldErrors)) {
-            const key = SERVER_FIELDS[field];
-            if (key) mapped[key] = `${message}`;
+    create.mutate(
+      { body, idempotencyKey: idem.keyFor(body) },
+      {
+        onSuccess: (r) => {
+          idem.reset();
+          setResult(r);
+          toast.success('Payment recorded');
+        },
+        onError: (e2) => {
+          const mapped: Partial<Record<FieldKey, string>> = {};
+          if (e2 instanceof ApiError && e2.fieldErrors) {
+            for (const [field, message] of Object.entries(e2.fieldErrors)) {
+              const key = SERVER_FIELDS[field];
+              if (key) mapped[key] = `${message}`;
+            }
           }
-        }
-        setServerErrors(mapped);
-        setFormError(errorMessage(e2));
+          setServerErrors(mapped);
+          setFormError(submitErrorMessage(e2));
+        },
       },
-    });
+    );
   };
 
   if (result) {

@@ -737,3 +737,30 @@ def test_cli_runs_as_a_module_with_exit_codes(env):
     bad = subprocess.run([sys.executable, "-m", "rinaaz.cli", "verify-backup", "rinaaz-20200101-000000.db"], cwd=BACKEND,
                          env=base, capture_output=True, text=True)
     assert bad.returncode == 1 and bad.stderr.strip()
+
+
+def test_download_is_audited_with_the_name_only(api_app, api_owner, made):
+    assert api_owner.get(f"/api/backups/{made['name']}/download").status_code == 200
+    with api_app.state.session_factory() as s:
+        log = s.scalars(select(AuditLog).where(AuditLog.entity == "backup", AuditLog.action == "download")).one()
+    assert log.after == {"name": made["name"]} and log.user_id is not None
+
+
+def test_failed_download_writes_no_audit(api_app, api_owner, made):
+    assert api_owner.get("/api/backups/rinaaz-20200101-000000.db/download").status_code == 404
+    with api_app.state.session_factory() as s:
+        assert s.scalars(select(AuditLog).where(AuditLog.action == "download")).all() == []
+
+
+def test_prune_refuses_when_the_newest_backup_is_in_the_future(tmp_path, caplog):
+    future = datetime.now() + timedelta(days=30)
+    bdir = make_many(tmp_path, [datetime(2024, 1, 1), datetime(2024, 1, 2), future])
+    before = names(bdir)
+    with caplog.at_level("WARNING"):
+        assert backup.prune(bdir, keep_daily=0, keep_monthly=0) == []
+    assert names(bdir) == before and "future" in caplog.text
+
+
+def test_prune_tolerates_a_newest_backup_within_a_day_of_now(tmp_path):
+    bdir = make_many(tmp_path, [datetime(2024, 1, 1), datetime.now() + timedelta(hours=2)])
+    assert len(backup.prune(bdir, keep_daily=0, keep_monthly=0)) == 1

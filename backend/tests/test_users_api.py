@@ -21,7 +21,7 @@ def uid(c, name):
 # ---- health ----
 def test_health_needs_no_cookie_and_returns_no_data(api_app):
     r = TestClient(api_app).get("/api/health")
-    assert r.status_code == 200 and r.json() == {"status": "ok", "schema_version": 2}
+    assert r.status_code == 200 and r.json() == {"status": "ok", "schema_version": 3}
 
 
 # ---- list / create ----

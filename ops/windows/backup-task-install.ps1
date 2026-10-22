@@ -6,11 +6,12 @@ $ErrorActionPreference = 'Stop'
 try {
     $L = Get-RinaazLayout (Get-RinaazHome $HomeDir)
     $me = "$env:USERDOMAIN\$env:USERNAME"
-    $argText = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $PSScriptRoot 'backup.ps1') + '" -HomeDir "' + $L.Home + '"'
+    $argText = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $L.Ops 'backup.ps1') + '" -HomeDir "' + $L.Home + '"'
     Write-Step info "task '$TaskName': daily at $At as $me"
     Write-Step info "action:   powershell.exe $argText"
     Write-Step info 'settings: start when available (catch up after a missed run); runs on battery; one instance at a time; 1 hour limit'
     if ($DryRun) { Write-Step ok 'dry run only: nothing was changed'; exit 0 }
+    Sync-Ops $L                                   # the task runs the copy in <home>\ops, not the repository
     $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argText -WorkingDirectory $L.Home
     $trigger = New-ScheduledTaskTrigger -Daily -At $At
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `

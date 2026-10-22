@@ -9,13 +9,14 @@ import type {
   Page,
   PaymentsQuery,
 } from '../types';
-import { invalidateMoney } from './invalidate';
+import { invalidateMoney, type Keyed } from './invalidate';
 
 /** `POST /payments`: with `job_id` it pays that order (excess becomes credit), without it settles oldest orders first. */
 export function useCreatePayment() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: PaymentCreate) => api.post<PaymentCreated>('/payments', body),
+    mutationFn: ({ body, idempotencyKey }: Keyed<PaymentCreate>) =>
+      api.post<PaymentCreated>('/payments', body, { idempotencyKey }),
     onSuccess: () => invalidateMoney(queryClient),
   });
 }

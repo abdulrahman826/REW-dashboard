@@ -2,10 +2,11 @@
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 
 from rinaaz import services as svc
 from rinaaz.api.deps import DB, Me, Owner, guarded
+from rinaaz.api.idempotency import run_idempotent
 from rinaaz.api.schemas import PaymentIn, VoidIn
 from rinaaz.api.serializers import payment_out, payments_out
 
@@ -15,7 +16,11 @@ Offset = Annotated[int, Query(ge=0)]
 
 
 @router.post("/payments", status_code=201)
-def pay(body: PaymentIn, user: Me, s: DB):
+def pay(body: PaymentIn, request: Request, user: Me, s: DB):
+    return run_idempotent(request, s, user, body, lambda: _pay(body, user, s))
+
+
+def _pay(body: PaymentIn, user, s):
     when = body.paid_on or date.today()
     note = body.note or None
     if body.job_id is not None:

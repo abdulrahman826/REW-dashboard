@@ -134,6 +134,7 @@ try {
     $rc = Invoke-Ops 'backup-task-install.ps1' @{ HomeDir = $HomeDir; TaskName = $taskName }
     Check 'backup-task-install exits 0' ($rc -eq 0)
     $t = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+    Check 'action runs the copy in <home>\ops, not the repository' ($t.Actions[0].Arguments -like "*`"$HomeDir\ops\backup.ps1`"*" -and $t.Actions[0].Arguments -notlike "*$ops*")
     Check 'task exists with a daily 22:00 trigger' ($t -and $t.Triggers[0].CimClass.CimClassName -eq 'MSFT_TaskDailyTrigger' -and ([datetime]$t.Triggers[0].StartBoundary).ToString('HH:mm') -eq '22:00')
     Check 'StartWhenAvailable (run after a missed start), battery ok, IgnoreNew' ($t.Settings.StartWhenAvailable -and -not $t.Settings.DisallowStartIfOnBatteries -and $t.Settings.MultipleInstances -eq 'IgnoreNew')
     $before = @((Backups).Name)

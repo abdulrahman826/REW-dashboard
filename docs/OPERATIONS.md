@@ -10,6 +10,7 @@ One Windows PC runs the program and holds the data. Other devices only use a bro
 |---|---|
 | `<home>\app` | the installed program (backend and built web pages), copied from the repository by the scripts |
 | `<home>\app.previous` | the program before the last update (for roll-back) |
+| `<home>\ops` | a copy of `ops\windows` (without the drills) that the **scheduled tasks run**; refreshed by `install.ps1`, `update.ps1`, `task-install.ps1` and `backup-task-install.ps1` |
 | `<home>\venv` | the Python environment |
 | `<home>\data\rinaaz.db` | **the database: all orders, payments, customers, users** |
 | `<home>\backups` | verified backup copies, `rinaaz-YYYYMMDD-HHMMSS.db` (+ a small manifest) |
@@ -17,7 +18,7 @@ One Windows PC runs the program and holds the data. Other devices only use a bro
 | `<home>\logs` | `server.log`, `backup.log`, `diagnose-*.txt` |
 | `<home>\run` | `server.pid`, and `stopped.flag` after a deliberate stop |
 
-The repository (this source folder) is only needed to install, update or rebuild. All commands below are run in PowerShell from the repository folder. Every script is started like this (this form also works when script execution is disabled on the PC, and changes nothing permanently):
+The repository (this source folder) is only needed to install, update or rebuild: the scheduled tasks run the scripts in `<home>\ops`, not the repository, so the repository can be moved or deleted without stopping the server or the nightly backup (to refresh the copy after pulling new scripts, run `update.ps1`). The commands below can be run from the repository or from `<home>\ops` (except `install`, `update`, `build` and `deploy`, which need the repository). Commands below are shown as run from the repository folder. Every script is started like this (this form also works when script execution is disabled on the PC, and changes nothing permanently):
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File ops\windows\<script>.ps1 [options]
@@ -153,6 +154,8 @@ What not to do:
 - Do not open the firewall for the Public profile, and do not turn LAN mode on at a network you do not control (cafe, hotel).
 - Do not run it on guest Wi-Fi shared with customers.
 
+The first time Windows sees the program listen on the network it may show an "allow python.exe" prompt that creates a broader rule than `firewall.ps1`: choose **Cancel** (deny) and use `firewall.ps1` instead.
+
 Plain HTTP on a private LAN: passwords and session cookies cross the shop network unencrypted. This is acceptable only if everybody on that network is trusted: the router has a strong Wi-Fi password (WPA2/WPA3), no guest devices share the network, and the rule is limited to the local subnet. If that is not the case: keep loopback-only mode and use the PC itself; or put a reverse proxy with a certificate (for example Caddy with an internal CA) in front of the app; or use a private VPN such as Tailscale (the app then still listens on the LAN address; keep the firewall rule restricted). These alternatives are options, not set up here.
 
 Back to PC-only mode: open `<home>\config\rinaaz.env` in Notepad, set `RINAAZ_HOST=127.0.0.1`, save, run `restart.ps1` (verified: the listener is then on 127.0.0.1 only), and run `firewall.ps1 -Remove` as Administrator (not verified here). (`install.ps1 -Lan:$false` only works when called from inside PowerShell, not through `powershell -File`.)
@@ -168,11 +171,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ops\windows\update.ps1
 
 `update.ps1`: (1) takes a safety backup (aborts if that fails), (2) keeps the running program as `app.previous\`, (3) builds the new web pages while the old server still runs (a failed build changes nothing), (4) stops the server, (5) copies the new backend and installs packages, (6) starts it and checks health. `-SkipBuild` reuses the existing `frontend\dist`.
 
-**Roll-back is automatic**: if the new version does not come up healthy, `app\` is replaced by `app.previous\`, the server is started again, and the script reports failure with the version that is running. Python packages are not rolled back (they are pinned in `requirements.txt`). If even the old version fails, restore the safety backup (the newest file in `backups`) as in section 7. To go back to an older release deliberately: `git checkout <older commit>` then run `update.ps1`. A schema change makes the app refuse to start on a mismatching database (see the troubleshooting table); upgrades always take a backup first.
+**Roll-back is automatic**: if the new version does not come up healthy, `app\` is replaced by `app.previous\`, the server is started again, and the script reports failure with the version that is running. Python packages are not rolled back (they are pinned in `requirements.txt`). If even the old version fails, restore the safety backup (the newest file in `backups`) as in section 7. To go back to an older release deliberately: `git checkout <older commit>` then run `update.ps1`. A schema change makes the app refuse to start on a mismatching database (see the troubleshooting table); upgrades always take a backup first. Going from schema 2 to 3 (the idempotency table) happens automatically at the first start and only adds a table; a backup made before it (schema 2) can no longer be restored by the new program, so make a fresh backup right after updating.
 
 ## 10. Uninstalling
 
-`ops\windows\uninstall.ps1` stops the server, removes both scheduled tasks and the firewall rule (the last needs Administrator), and deletes `app`, `app.previous`, `venv`, `run`, but **keeps** data, backups, logs and config. `uninstall.ps1 -PurgeData` also deletes the database and all backups, and only after you type `DELETE ALL DATA`.
+`ops\windows\uninstall.ps1` stops the server, removes both scheduled tasks and the firewall rule (the last needs Administrator), and deletes `app`, `app.previous`, `venv`, `run`, `ops`, but **keeps** data, backups, logs and config. `uninstall.ps1 -PurgeData` also deletes the database and all backups, and only after you type `DELETE ALL DATA`.
 
 ## 11. Command line, configuration and passwords
 
@@ -214,9 +217,9 @@ Settings > Rates & density (owner): density (8.2 by default), default sheet cost
 
 The repository may sit under `C:\Users\...\OneDrive\Desktop` while it is being developed. For running it that is a bad place: OneDrive syncs thousands of small files (`node_modules`, build output, git objects), slows every command, and can lock or conflict with files. The running installation already lives outside OneDrive (`%LOCALAPPDATA%`), and `build.ps1` builds from a copy in `%TEMP%`. To move the source:
 
-1. The installation itself does not depend on the repository folder, but the scheduled tasks point at the scripts **inside the repository**. So move first, then re-register the tasks (step 3).
+1. The installation does not depend on the repository folder: the scheduled tasks run the copy of the scripts in `<home>\ops`. Moving the repository therefore does not break the server task or the nightly backup.
 2. Copy or `git clone` into a normal folder, for example `C:\rinaaz`, and use that from now on.
-3. From the new folder run `task-install.ps1` (and `backup-task-install.ps1`) again; they replace the tasks and point them at the new location.
+3. From the new folder run `update.ps1` once (it refreshes `<home>\ops` and the program from the new folder and checks that the server is healthy).
 4. After checking `status.ps1`, delete the old OneDrive copy.
 
 For development only: this repository keeps `frontend\node_modules` out of OneDrive by making it a junction to a folder outside it: `cmd /c mklink /J frontend\node_modules C:\Users\<you>\.rew-build\frontend-node_modules`. This is not needed for running or installing.
@@ -237,7 +240,7 @@ First run `powershell -NoProfile -ExecutionPolicy Bypass -File ops\windows\statu
 | "database is locked" / restore says "database is in use" | Something else has the database open. For restore: run `stop.ps1` first and make sure no other program (a DB viewer, an old server, an antivirus scan) opens the file. Short-lived locks during a heavy save clear by themselves; retry. |
 | Server refuses to start: schema version mismatch | The database was written by a different program version. Do not delete it. Restore a backup with the matching schema (`list-backups` shows the schema number) or update/roll back the program to the matching version (section 9). The app deliberately does not migrate silently. |
 | Forgot owner password | Stop the server (`stop.ps1`). There is no "reset" command, so create a second owner: set `$h`, `$env:RINAAZ_ENV_FILE` and `cd` as in section 11, then `& "$h\venv\Scripts\python.exe" -m rinaaz.cli create-user ownerreset owner` (asks for a password). Run `start.ps1`, log in as `ownerreset`, go to Settings > Users, **Reset password** for your real owner account, log out, log in as the real owner, then **Deactivate** `ownerreset`. Everything is in the audit log. |
-| Scheduled task not running | `Get-ScheduledTask -TaskName 'RINAAZ Server' | Get-ScheduledTaskInfo` shows the last result. An at-log-on task only runs while that user is logged on. If you ran `stop.ps1`, the task intentionally does nothing until `start.ps1` (5.2). After moving the repository, re-run `task-install.ps1` (section 12). |
+| Scheduled task not running | `Get-ScheduledTask -TaskName 'RINAAZ Server' | Get-ScheduledTaskInfo` shows the last result. An at-log-on task only runs while that user is logged on. If you ran `stop.ps1`, the task intentionally does nothing until `start.ps1` (5.2). If the tasks were registered by an older version of these scripts (they pointed into the repository), run `task-install.ps1` and `backup-task-install.ps1` once to re-register them against `<home>\ops`. |
 | `install.ps1`/`build.ps1` fails | "Python 3.12 not found": install it with "Add to PATH". "Node.js 20 or newer is required": install the LTS version. `npm ci failed` / `pip install failed`: no internet or a proxy; retry. The messages from npm/pip are printed above the `[FAIL]` line. |
 | Scripts refuse to run ("running scripts is disabled") | Always start them with `powershell -NoProfile -ExecutionPolicy Bypass -File ...` as shown. |
 | Printout looks wrong | Use the browser print dialog: untick "Headers and footers", choose "Save as PDF" to check the layout without paper. A physical printer is **not verified here**. |
@@ -246,7 +249,7 @@ First run `powershell -NoProfile -ExecutionPolicy Bypass -File ops\windows\statu
 
 - **What is exposed**: by default only this PC (`127.0.0.1`). In LAN mode, port 8000 on the shop network, Private profile and local subnet only. Nothing else listens. Never forward it through the router.
 - **Accounts**: two roles. Owner-only data (profit, margin, cost, rates, scrap value, audit, exports, backups, settings) is blocked by the server for the assistant, not merely hidden. Passwords are stored as scrypt hashes; the API never returns them. Login is throttled (5 failures per 10 minutes per user name and address).
-- **Sessions**: signed cookie, absolute 12-hour life (`RINAAZ_SESSION_HOURS`); the cookie cannot be revoked individually, but a password reset or deactivation ends all of that user's sessions. Log out on shared devices.
+- **Sessions**: signed cookie, absolute 12-hour life (`RINAAZ_SESSION_HOURS`); the cookie cannot be revoked individually, but a password reset or deactivation ends all of that user's sessions. Log out on shared devices. Logging out does not revoke a copy of the cookie that someone has already taken: to end every session of a user, change that user's password (Settings > Users > Reset password, or Account for yourself).
 - **Secret**: in `config\rinaaz.env`, readable by your Windows user and SYSTEM only. Anyone with the file can forge sessions. Do not copy it into backups of other systems, chat or git (`*.env` is git-ignored). Changing it just signs everyone out.
 - **HTTPS**: none, see section 8 for why plain HTTP on a trusted private LAN is acceptable here and the options when it is not.
 - **Data**: the database and backups are not encrypted. Protect the PC (Windows login, disk encryption such as BitLocker is recommended) and any USB copy.

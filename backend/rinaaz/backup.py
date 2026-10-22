@@ -4,6 +4,7 @@ A backup is a self-contained SQLite file made with the online backup API (safe w
 manifest. Restore only ever runs offline: it refuses while another process holds the database."""
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -13,6 +14,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from rinaaz import db
+
+log = logging.getLogger("rinaaz.backup")
 
 # [0-9] not \d: Unicode digits must not pass. Always used with fullmatch (a bare `$` would allow a trailing newline).
 NAME_RE = re.compile(r"rinaaz-([0-9]{8})-([0-9]{6})(?:-([0-9]+))?\.db")
@@ -240,6 +243,9 @@ def prune(backup_dir, keep_daily: int = 30, keep_monthly: int = 12) -> list[str]
     if not infos:
         return []
     newest = _day(infos[0].name)
+    if datetime.strptime(_parts(infos[0].name)[0], "%Y%m%d%H%M%S") > datetime.now() + timedelta(days=1):
+        log.warning("not pruning: the newest backup (%s) is dated in the future; check the PC clock", infos[0].name)
+        return []
     first_day = newest - timedelta(days=max(keep_daily, 0) - 1)
     first_month = newest.year * 12 + newest.month - max(keep_monthly, 0)       # months with a larger index are kept
     keep, days, months = {infos[0].name}, set(), set()

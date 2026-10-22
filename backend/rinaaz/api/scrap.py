@@ -1,10 +1,11 @@
 """Scrap sales (owner only: they are revenue figures)."""
 from datetime import date
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from rinaaz import scrap
 from rinaaz.api.deps import DB, Owner, guarded
+from rinaaz.api.idempotency import run_idempotent
 from rinaaz.api.payments import Limit, Offset
 from rinaaz.api.schemas import ScrapSaleIn, VoidIn
 from rinaaz.api.serializers import scrap_sale_out
@@ -13,10 +14,10 @@ router = APIRouter()
 
 
 @router.post("/scrap-sales", status_code=201)
-def record(body: ScrapSaleIn, user: Owner, s: DB):
-    sale = guarded(lambda: scrap.record_sale(s, user, sold_on=body.sold_on, weight_kg=body.weight_kg,
-                                             amount_rupees=body.amount_rupees, buyer=body.buyer, note=body.note))
-    return scrap_sale_out(sale)
+def record(body: ScrapSaleIn, request: Request, user: Owner, s: DB):
+    return run_idempotent(request, s, user, body, lambda: scrap_sale_out(guarded(
+        lambda: scrap.record_sale(s, user, sold_on=body.sold_on, weight_kg=body.weight_kg,
+                                  amount_rupees=body.amount_rupees, buyer=body.buyer, note=body.note))))
 
 
 @router.get("/scrap-sales")

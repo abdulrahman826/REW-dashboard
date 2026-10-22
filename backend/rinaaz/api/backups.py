@@ -48,10 +48,11 @@ def create_backup(request: Request, user: Owner, s: DB):
 
 
 @router.get("/backups/{backup_name}/download")
-def download_backup(backup_name: str, request: Request, user: Owner):
+def download_backup(backup_name: str, request: Request, user: Owner, s: DB):
     folder = _folder(request)
     path = folder / backup_name
     if not backup.NAME_RE.fullmatch(backup_name) or not path.is_file():
         raise HTTPException(404, "backup not found")
+    svc.audit(s, user, "backup", 0, "download", after={"name": backup_name})
     return FileResponse(path, media_type="application/octet-stream", filename=backup_name,
                         headers={"Cache-Control": "no-store"})

@@ -6,6 +6,8 @@ export const NETWORK_MESSAGE =
 const TIMEOUT_MESSAGE = 'The server took too long to answer - check the shop network and try again';
 const TIMEOUT_MS = 10_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
+/** Creating a backup copies and verifies the whole database: slower than an ordinary request. */
+export const BACKUP_TIMEOUT_MS = 60_000;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -59,6 +61,8 @@ export interface RequestOptions {
   /** false: a 401 is just an error (used by the session bootstrap). `/login` never redirects. */
   redirectOn401?: boolean;
   timeoutMs?: number;
+  /** sent as the Idempotency-Key header: a retry with the same key never writes twice (money POSTs only) */
+  idempotencyKey?: string;
 }
 
 function buildUrl(path: string, params?: Params): string {
@@ -127,10 +131,11 @@ async function send(
     res = await fetch(buildUrl(path, params), {
       method,
       credentials: 'same-origin',
-      headers:
-        body === undefined
-          ? { Accept: 'application/json' }
-          : { Accept: 'application/json', 'Content-Type': 'application/json' },
+      headers: {
+        Accept: 'application/json',
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(opts.idempotencyKey ? { 'Idempotency-Key': opts.idempotencyKey } : {}),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
     });

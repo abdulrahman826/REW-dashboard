@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '../client';
+import { api, BACKUP_TIMEOUT_MS } from '../client';
 import type {
   AuditItem,
   AuditQuery,
@@ -37,9 +37,13 @@ export function useUpdateSettings() {
   const after = useAfterSettingsChange();
   return useMutation({
     mutationFn: (body: SettingsUpdate) => api.put<Settings>('/settings', body),
-    onSuccess: (settings) => {
+    onSuccess: (settings, body) => {
       queryClient.setQueryData(['settings'], settings);
       after();
+      // the owner's order form prefill depends on the default rates and the density
+      if ('density' in body || 'default_sheet_cost_per_kg' in body || 'default_scrap_per_kg' in body) {
+        void queryClient.invalidateQueries({ queryKey: ['orders', 'prefill'] });
+      }
     },
   });
 }
@@ -118,7 +122,7 @@ export function useBackups() {
 export function useCreateBackup() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => api.post<BackupItem>('/backups'),
+    mutationFn: () => api.post<BackupItem>('/backups', undefined, { timeoutMs: BACKUP_TIMEOUT_MS }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['backups'] });
       void queryClient.invalidateQueries({ queryKey: ['audit'] });

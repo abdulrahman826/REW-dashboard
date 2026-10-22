@@ -40,7 +40,7 @@ SEED_PAYMENT_MODES = ["Phone Pay", "Google Pay", "Cash"]  # Record!AX17:AX19
 DEFAULT_DENSITY = Decimal("8.2")  # owner decision 2026-10-21
 
 
-SCHEMA_VERSION = 2  # bump with any table/column change; there is no migration framework yet (D-17)
+SCHEMA_VERSION = 3  # bump with any table/column change; there is no migration framework yet (D-17)
 
 
 class SchemaMismatch(Exception):
@@ -63,9 +63,13 @@ def _stored_version(engine) -> str | None:
 def init_db(engine) -> None:
     from rinaaz.models import Base, Material, Meta, PaymentMode, ThicknessOption
 
-    if inspect(engine).get_table_names():   # existing database: never alter it, only verify it
+    if inspect(engine).get_table_names():   # existing database: only verify it, or run the one additive upgrade
         found = _stored_version(engine)
-        if found != str(SCHEMA_VERSION):
+        if found == "2":                    # 2 -> 3 only adds the idempotency_keys table (create_all below)
+            Base.metadata.create_all(engine)
+            with engine.begin() as c:
+                c.execute(text("UPDATE meta SET value=:v WHERE key='schema_version'"), {"v": str(SCHEMA_VERSION)})
+        elif found != str(SCHEMA_VERSION):
             raise SchemaMismatch(found, str(SCHEMA_VERSION))
     Base.metadata.create_all(engine)
     with make_session_factory(engine)() as s:

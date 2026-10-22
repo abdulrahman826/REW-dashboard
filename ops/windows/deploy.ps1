@@ -1,4 +1,4 @@
-# Copy backend/ into <home>\app\backend, write VERSION, install requirements into the venv.
+# Copy backend/ into <home>\app\backend and ops\windows into <home>\ops (what the scheduled tasks run), write VERSION, install requirements into the venv.
 param([string]$HomeDir)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\common.ps1"
@@ -9,6 +9,7 @@ try {
     & robocopy.exe (Join-Path $L.Repo 'backend') $L.Backend /MIR /XD tests __pycache__ .pytest_cache /XF '*.db' '*.db-wal' '*.db-shm' '*.pyc' /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
     Write-Step ok "backend copied to $($L.Backend)"
+    Sync-Ops $L
     $ver = $null
     if (Get-Command git -ErrorAction SilentlyContinue) { $ver = (& git -C $L.Repo rev-parse --short HEAD 2>$null) }
     if (-not $ver) { $ver = Get-Date -Format 'yyyyMMdd-HHmmss' }

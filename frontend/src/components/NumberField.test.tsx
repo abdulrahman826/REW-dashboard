@@ -54,3 +54,33 @@ describe('NumberField', () => {
     expect(screen.getByLabelText('Weight')).toHaveValue('42.125');
   });
 });
+
+describe('NumberField comma decimals', () => {
+  it.each(['2,5', '12,50'])(
+    'warns "Use a dot for decimals" for %s and treats it as invalid',
+    async (typed) => {
+      render(<Harness />);
+      const input = screen.getByLabelText('Weight');
+      await userEvent.type(input, typed);
+      expect(screen.getByText('Use a dot for decimals')).toBeInTheDocument();
+      expect(screen.getByTestId('value')).toHaveTextContent('[]');
+      expect(input).toHaveAttribute('aria-invalid', 'true');
+    },
+  );
+
+  it.each(['1,234', '2.5', '1,23,456', '2,5x'])('does not show the warning for %s', async (typed) => {
+    render(<Harness />);
+    await userEvent.type(screen.getByLabelText('Weight'), typed);
+    expect(screen.queryByText('Use a dot for decimals')).not.toBeInTheDocument();
+  });
+
+  it('removes the warning once the text is fixed', async () => {
+    render(<Harness />);
+    const input = screen.getByLabelText('Weight');
+    await userEvent.type(input, '2,5');
+    await userEvent.clear(input);
+    await userEvent.type(input, '2.5');
+    expect(screen.queryByText('Use a dot for decimals')).not.toBeInTheDocument();
+    expect(screen.getByTestId('value')).toHaveTextContent('[2.5]');
+  });
+});

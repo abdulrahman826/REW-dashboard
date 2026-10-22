@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../client';
 import type { ScrapSaleCreate, ScrapSaleOut, ScrapSales, ScrapSalesQuery } from '../types';
-import { invalidateMoney } from './invalidate';
+import { invalidateMoney, type Keyed } from './invalidate';
 
 /** Owner only. Totals cover the whole range (not just the page) and never include voided sales. */
 export function useScrapSales(query: ScrapSalesQuery) {
@@ -16,7 +16,8 @@ export function useScrapSales(query: ScrapSalesQuery) {
 export function useCreateScrapSale() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: ScrapSaleCreate) => api.post<ScrapSaleOut>('/scrap-sales', body),
+    mutationFn: ({ body, idempotencyKey }: Keyed<ScrapSaleCreate>) =>
+      api.post<ScrapSaleOut>('/scrap-sales', body, { idempotencyKey }),
     onSuccess: () => invalidateMoney(queryClient),
   });
 }

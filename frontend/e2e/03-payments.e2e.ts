@@ -104,3 +104,28 @@ test('deleting an order that has a payment keeps the money as customer credit', 
   const after = await customerByName(request, 'Test Customer D');
   expect([after.credit_paise, after.outstanding_paise, after.collected_paise]).toEqual([60000, 0, 60000]);
 });
+
+test('a lost reply then Save again records exactly one payment', async ({ page }) => {
+  const request = page.request;
+  await loginApi(request, 'owner');
+  const order = await makeOrder(request, 'Test Customer L');
+  await page.goto(`/orders/${order.id}`);
+
+  let lost = false;
+  await page.route('**/api/payments', async (route) => {
+    if (route.request().method() !== 'POST' || lost) return route.continue();
+    lost = true;
+    await route.fetch(); // the server receives and records it...
+    await route.abort('failed'); // ...but the browser never sees the answer
+  });
+  await addPayment(page, '300');
+  await expect(page.getByRole('alert').filter({ hasText: 'The server may have received this' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Save payment' }).click(); // same key: replayed, not repeated
+  await expect(page.getByRole('dialog')).toContainText('Payment recorded');
+  await page.getByRole('button', { name: 'Done' }).click();
+
+  const list = (await api(request).get(`/payments?customer_id=${(await customerByName(request, 'Test Customer L')).id}`)) as Json;
+  expect(list.items).toHaveLength(1);
+  expect(list.items[0].amount_paise).toBe(30000);
+});

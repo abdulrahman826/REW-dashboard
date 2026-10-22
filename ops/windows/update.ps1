@@ -32,7 +32,6 @@ try {
         if ($LASTEXITCODE -ne 0) { Write-Step FAIL 'building the web pages failed; the running program was not touched.'; exit 1 }
     }
 
-    $wasRunning = [bool](Get-ServerPid $L.PidFile)
     & "$PSScriptRoot\stop.ps1" @a
     if ($LASTEXITCODE -ne 0) { Write-Step FAIL 'could not stop the server; nothing was changed.'; exit 1 }
 

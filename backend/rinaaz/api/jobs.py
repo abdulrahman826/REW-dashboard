@@ -1,10 +1,11 @@
 from datetime import date
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
 from rinaaz import payments as pay
 from rinaaz import services as svc
 from rinaaz.api.deps import DB, Me, Owner, assistant_no_owner_fields, guarded
+from rinaaz.api.idempotency import run_idempotent
 from rinaaz.api.payments import Limit, Offset
 from rinaaz.api.schemas import DeleteIn, ExtraIn, JobIn, JobPatch
 from rinaaz.api.serializers import audit_out, job_out, payments_out
@@ -13,18 +14,17 @@ router = APIRouter()
 
 
 @router.post("/jobs", status_code=201)
-def create_job(body: JobIn, user: Me, s: DB):
+def create_job(body: JobIn, request: Request, user: Me, s: DB):
     assistant_no_owner_fields(user, body)
     data = body.model_dump(exclude={"order_date"})
-    job = guarded(lambda: svc.create_job(s, user, order_date=body.order_date or date.today(), **data))
-    return job_out(s, job, user)
+    return run_idempotent(request, s, user, body, lambda: job_out(s, guarded(
+        lambda: svc.create_job(s, user, order_date=body.order_date or date.today(), **data)), user))
 
 
 @router.post("/jobs/extra", status_code=201)
-def create_extra(body: ExtraIn, user: Me, s: DB):
-    job = guarded(lambda: svc.create_extra_cutting(
-        s, user, **{**body.model_dump(), "order_date": body.order_date or date.today()}))
-    return job_out(s, job, user)
+def create_extra(body: ExtraIn, request: Request, user: Me, s: DB):
+    return run_idempotent(request, s, user, body, lambda: job_out(s, guarded(lambda: svc.create_extra_cutting(
+        s, user, **{**body.model_dump(), "order_date": body.order_date or date.today()})), user))
 
 
 @router.get("/jobs")
