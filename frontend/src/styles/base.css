@@ -1064,3 +1064,103 @@ h3 {
 .quote-table.statement-balances {
   display: table;
 }
+
+/* ---------- dashboard, reports, scrap ---------- */
+.section-title {
+  margin: 0 0 var(--space-3);
+  font-size: 18px;
+  font-weight: 600;
+}
+.tile-skeleton {
+  height: 28px;
+  width: 60%;
+}
+.help {
+  position: relative;
+  display: inline-block;
+  margin-left: var(--space-2);
+}
+.help-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--accent);
+  font-weight: 700;
+  line-height: 1;
+  cursor: help;
+}
+.help-text {
+  position: absolute;
+  z-index: 5;
+  top: 100%;
+  left: 0;
+  width: min(320px, 80vw);
+  margin-top: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 400;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
+}
+.charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: var(--space-4);
+}
+.chart-card {
+  min-width: 0;
+}
+.chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.chart-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.chart-box {
+  min-width: 0;
+}
+.rounding-note {
+  margin: 0;
+  font-size: 14px;
+}
+.definitions summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.definition-list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-5);
+  margin: var(--space-3) 0 0;
+}
+.definition-list dt {
+  font-weight: 600;
+}
+.definition-list dd {
+  margin: 0;
+}
+.report-summary th {
+  font-weight: 500;
+  text-align: left;
+}
+@media (max-width: 600px) {
+  .definition-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .definition-list dd {
+    margin-bottom: var(--space-2);
+  }
+}

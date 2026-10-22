@@ -24,3 +24,22 @@ export function isISODate(text: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
   return addDaysISO(text, 0) === text;
 }
+
+/** The Monday on or before 'YYYY-MM-DD' (UTC arithmetic, no timezone shifts). */
+export function mondayOf(iso: string): string {
+  const [y = 0, m = 1, d = 1] = iso.split('-').map(Number);
+  const weekday = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0 = Sunday
+  return addDaysISO(iso, -((weekday + 6) % 7));
+}
+
+/** true for 'YYYY-MM' naming a real month */
+export function isMonth(text: string): boolean {
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(text);
+}
+
+/** 'YYYY-MM' -> the first day of that month and of the next, i.e. the API range `start <= date < end`. */
+export function monthRange(month: string): { start: string; end: string } {
+  const [y = 0, m = 1] = month.split('-').map(Number);
+  const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+  return { start: `${month}-01`, end: `${next}-01` };
+}

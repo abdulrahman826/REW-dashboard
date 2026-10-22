@@ -1,5 +1,11 @@
 import type {
   CustomerDetail,
+  DashboardAssistant,
+  DashboardOwner,
+  ReportDaily,
+  ReportSeriesRow,
+  ReportSummary,
+  ScrapSaleOut,
   CustomerListItem,
   DueItem,
   EstimateOut,
@@ -8,6 +14,7 @@ import type {
   PaymentOut,
   Reference,
 } from '../api/types';
+import { addDaysISO } from '../lib/dates';
 
 export const reference: Reference = {
   density: 8.2,
@@ -209,6 +216,110 @@ export function dueItem(over: Partial<DueItem> = {}): DueItem {
     credit_paise: 30000,
     oldest_due_date: '2026-10-05',
     open_orders: 2,
+    ...over,
+  };
+}
+
+/** a report summary with figures that are all different, so a mix-up between two tiles shows */
+export function reportSummary(over: Partial<ReportSummary> = {}): ReportSummary {
+  return {
+    orders: 14,
+    billed_paise: 123456700,
+    collected_paise: 98765400,
+    outstanding_now_paise: 2468000,
+    credit_now_paise: 135000,
+    paid_on_period_orders_paise: 100000000,
+    due_on_period_orders_paise: 23456700,
+    margin: 45678,
+    scrap_sold: { weight_kg: 31.5, amount_paise: 780000 },
+    est_unsold_scrap_value: 3210,
+    est_scrap_weight_kg: 97.25,
+    scrap_on_hand_kg: 64.75,
+    profit: 53478,
+    sheet_weight_kg: 800.5,
+    income_paise: 123456700,
+    paid_paise: 100000000,
+    due_paise: 23456700,
+    ...over,
+  };
+}
+
+export function seriesRow(over: Partial<ReportSeriesRow> = {}): ReportSeriesRow {
+  return {
+    period_start: '2026-10-19',
+    period_end: '2026-10-26',
+    orders: 3,
+    billed_paise: 500000,
+    collected_paise: 320000,
+    margin: 1500,
+    scrap_sold_paise: 100000,
+    profit: 2500,
+    ...over,
+  };
+}
+
+/** 8 Monday-start weeks, each with its own numbers */
+export function weeklySeries(): ReportSeriesRow[] {
+  return Array.from({ length: 8 }, (_, i) => {
+    const start = addDaysISO('2026-09-07', 7 * i);
+    return seriesRow({
+      period_start: start,
+      period_end: addDaysISO(start, 7),
+      orders: i + 1,
+      billed_paise: (i + 1) * 100000,
+      collected_paise: (i + 1) * 70000,
+      profit: (i + 1) * 111,
+    });
+  });
+}
+
+export function dashboardOwner(over: Partial<DashboardOwner> = {}): DashboardOwner {
+  return {
+    today: { orders: 4, billed_paise: 650000, collected_paise: 210000 },
+    month: reportSummary(),
+    outstanding_total_paise: 2468000,
+    credit_total_paise: 135000,
+    rates_to_review: 3,
+    series_weekly: weeklySeries(),
+    recent_orders: [job(), job({ id: 6, order_no: 13, customer: 'Test Customer B', customer_id: 8 })],
+    top_dues: [dueItem(), dueItem({ customer_id: 8, name: 'Test Customer B', outstanding_paise: 40000 })],
+    ...over,
+  };
+}
+
+/** what an assistant receives: today, outstanding, recent orders (masked) and top dues only */
+export function dashboardAssistant(over: Partial<DashboardAssistant> = {}): DashboardAssistant {
+  const o = dashboardOwner();
+  return {
+    today: o.today,
+    outstanding_total_paise: o.outstanding_total_paise,
+    recent_orders: o.recent_orders.map(asAssistant),
+    top_dues: o.top_dues,
+    ...over,
+  };
+}
+
+export function scrapSale(over: Partial<ScrapSaleOut> = {}): ScrapSaleOut {
+  return {
+    id: 1,
+    sold_on: '2026-10-21',
+    weight_kg: 12.5,
+    amount_paise: 40000,
+    buyer: 'Test Buyer',
+    note: null,
+    voided: false,
+    void_reason: null,
+    ...over,
+  };
+}
+
+export function reportDaily(over: Partial<ReportDaily> = {}): ReportDaily {
+  return {
+    date: '2026-10-21',
+    summary: reportSummary(),
+    orders: [job()],
+    payments: [payment()],
+    scrap_sales: [scrapSale()],
     ...over,
   };
 }

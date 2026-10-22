@@ -219,3 +219,58 @@ describe('orders list', () => {
     expect(row).toHaveTextContent('#14');
   });
 });
+
+describe('Export Excel', () => {
+  const download = (extra: Parameters<typeof stubApi>[0] = {}) => {
+    vi.stubGlobal(
+      'URL',
+      Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:orders'), revokeObjectURL: vi.fn() }),
+    );
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const api = stubApi({
+      ...ownerRoutes(),
+      'GET /export/orders.xlsx': {
+        body: 'xlsx',
+        headers: { 'Content-Disposition': 'attachment; filename=orders-20261022.xlsx' },
+      },
+      ...extra,
+    });
+    return { ...api, click };
+  };
+
+  it('owner: sends the list filters (no paging) and saves under the server filename', async () => {
+    const { calls, click } = download();
+    page(
+      '/orders?q=abc&status=DUE&from=2026-10-01&to=2026-10-31&review=1&sort=amount&order=asc&limit=50&offset=50',
+    );
+    await screen.findByText('Test Customer A');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Export Excel' }));
+    expect(await screen.findByText('Downloaded orders-20261022.xlsx')).toBeInTheDocument();
+    const sent = calls
+      .filter((c) => c.key === 'GET /export/orders.xlsx')
+      .map((c) => Object.fromEntries(new URL(c.url, 'http://x').searchParams));
+    expect(sent).toEqual([
+      {
+        q: 'abc',
+        status: 'DUE',
+        start: '2026-10-01',
+        end: '2026-11-01',
+        rates_source: 'default',
+        sort: 'amount',
+        order: 'asc',
+      },
+    ]);
+    expect(click).toHaveBeenCalledTimes(1);
+    click.mockRestore();
+  });
+
+  it('assistant: no export button', async () => {
+    stubApi({
+      'GET /me': { body: session('assistant') },
+      'GET /jobs': { body: { items: [asAssistant(job())], total: 1 } },
+    });
+    page('/orders');
+    await screen.findByText('Test Customer A');
+    expect(screen.queryByRole('button', { name: 'Export Excel' })).not.toBeInTheDocument();
+  });
+});

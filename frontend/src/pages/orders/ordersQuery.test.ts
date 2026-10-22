@@ -41,6 +41,10 @@ describe('orders list <-> query string', () => {
   it('only the owner can use the "rates to review" filter', () => {
     expect(parse('review=1', true).review).toBe(true);
     expect(parse('review=1', false).review).toBe(false);
+    // the dashboard links with the API's own name for the filter
+    expect(parse('rates_source=default', true).review).toBe(true);
+    expect(parse('rates_source=default', false).review).toBe(false);
+    expect(parse('rates_source=entered', true).review).toBe(false);
   });
 
   it('writes only what differs from the default, so the URL stays short', () => {

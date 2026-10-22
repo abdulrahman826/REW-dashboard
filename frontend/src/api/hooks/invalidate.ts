@@ -4,7 +4,7 @@ import type { QueryClient } from '@tanstack/react-query';
 export function invalidateMoney(queryClient: QueryClient): Promise<void> {
   return queryClient.invalidateQueries({
     predicate: (q) =>
-      ['orders', 'customers', 'payments', 'dues', 'dashboard', 'reports', 'estimates'].includes(
+      ['orders', 'customers', 'payments', 'dues', 'dashboard', 'reports', 'estimates', 'scrap'].includes(
         String(q.queryKey[0]),
       ),
   });

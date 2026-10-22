@@ -9,10 +9,13 @@ export interface NavItem {
 
 /** Only sections that exist are listed; each later step adds its own entry (owner-only ones flagged). */
 export const NAV_ITEMS: NavItem[] = [
+  { to: '/', label: 'Dashboard' },
   { to: '/orders', label: 'Orders' },
   { to: '/estimates', label: 'Estimates' },
   { to: '/customers', label: 'Customers' },
   { to: '/payments', label: 'Payments & Dues' },
+  { to: '/reports', label: 'Reports', ownerOnly: true },
+  { to: '/scrap', label: 'Scrap sales', ownerOnly: true },
   { to: '/account', label: 'Account' },
 ];
 
@@ -35,6 +38,7 @@ export function Nav({
             <li key={i.to}>
               <NavLink
                 to={i.to}
+                end={i.to === '/'}
                 onClick={onNavigate}
                 className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
               >

@@ -48,11 +48,21 @@ describe('Nav', () => {
 
   it('only lists sections that are built', () => {
     expect(NAV_ITEMS.map((i) => i.to)).toEqual([
+      '/',
       '/orders',
       '/estimates',
       '/customers',
       '/payments',
+      '/reports',
+      '/scrap',
       '/account',
     ]);
+  });
+
+  it('Reports and Scrap sales are owner only, the Dashboard is open to both', () => {
+    const owner = (to: string) => NAV_ITEMS.find((i) => i.to === to)?.ownerOnly;
+    expect(owner('/reports')).toBe(true);
+    expect(owner('/scrap')).toBe(true);
+    expect(owner('/')).toBeFalsy();
   });
 });

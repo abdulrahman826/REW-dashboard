@@ -5,6 +5,7 @@ import type { JobOut } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { Badge } from '../../components/Badge';
 import { EmptyState } from '../../components/EmptyState';
+import { ExportButton } from '../../components/ExportButton';
 import { ErrorState } from '../../components/ErrorState';
 import { Money } from '../../components/Money';
 import { PageHeader } from '../../components/PageHeader';
@@ -223,6 +224,12 @@ export default function OrdersList() {
             >
               Clear filters
             </button>
+          ) : null}
+          {isOwner ? (
+            <ExportButton
+              path="/export/orders.xlsx"
+              params={{ ...query, limit: undefined, offset: undefined }}
+            />
           ) : null}
         </div>
       </section>

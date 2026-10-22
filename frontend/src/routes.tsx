@@ -1,6 +1,7 @@
 import { Suspense, lazy } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Route, Routes } from 'react-router-dom';
 import { RequireAuth } from './auth/RequireAuth';
+import { RequireRole } from './auth/RequireRole';
 import { Layout } from './components/Layout';
 import { Spinner } from './components/Spinner';
 import Login from './pages/Login';
@@ -8,6 +9,7 @@ import NotFound from './pages/NotFound';
 
 // Later steps register their routes here (and their entry in components/Nav.tsx); owner-only ones sit inside
 // <RequireRole role="owner">. Nothing is registered for a section that does not exist yet.
+const Dashboard = lazy(() => import('./pages/Dashboard'));
 const AccountPage = lazy(() => import('./pages/account/AccountPage'));
 const OrdersList = lazy(() => import('./pages/orders/OrdersList'));
 const OrderForm = lazy(() => import('./pages/orders/OrderForm'));
@@ -20,6 +22,9 @@ const CustomersList = lazy(() => import('./pages/customers/CustomersList'));
 const CustomerDetail = lazy(() => import('./pages/customers/CustomerDetail'));
 const Statement = lazy(() => import('./pages/customers/Statement'));
 const PaymentsPage = lazy(() => import('./pages/payments/PaymentsPage'));
+const ReportsPage = lazy(() => import('./pages/reports/ReportsPage'));
+const ReportPrint = lazy(() => import('./pages/reports/ReportPrint'));
+const ScrapPage = lazy(() => import('./pages/scrap/ScrapPage'));
 
 export function AppRoutes() {
   return (
@@ -43,8 +48,18 @@ export function AppRoutes() {
             </Suspense>
           }
         />
+        <Route
+          path="print/report"
+          element={
+            <RequireRole role="owner">
+              <Suspense fallback={<Spinner />}>
+                <ReportPrint />
+              </Suspense>
+            </RequireRole>
+          }
+        />
         <Route element={<Layout />}>
-          <Route index element={<Navigate to="/account" replace />} />
+          <Route index element={<Dashboard />} />
           <Route path="orders" element={<OrdersList />} />
           <Route path="orders/new" element={<OrderForm />} />
           <Route path="orders/:id" element={<OrderDetail />} />
@@ -55,6 +70,22 @@ export function AppRoutes() {
           <Route path="customers" element={<CustomersList />} />
           <Route path="customers/:id" element={<CustomerDetail />} />
           <Route path="payments" element={<PaymentsPage />} />
+          <Route
+            path="reports"
+            element={
+              <RequireRole role="owner">
+                <ReportsPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="scrap"
+            element={
+              <RequireRole role="owner">
+                <ScrapPage />
+              </RequireRole>
+            }
+          />
           <Route path="account" element={<AccountPage />} />
           <Route path="*" element={<NotFound />} />
         </Route>

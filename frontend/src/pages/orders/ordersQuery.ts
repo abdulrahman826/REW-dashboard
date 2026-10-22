@@ -52,7 +52,8 @@ export function parseOrdersSearch(sp: URLSearchParams, isOwner: boolean): Orders
     kind: kind === 'cut' || kind === 'extra_cutting' ? kind : '',
     from: isISODate(from) ? from : '',
     to: isISODate(to) ? to : '',
-    review: isOwner && sp.get('review') === '1',
+    // the dashboard links with the API's own name for the filter (?rates_source=default)
+    review: isOwner && (sp.get('review') === '1' || sp.get('rates_source') === 'default'),
     sort: SORTS.find((s) => s === sort) ?? DEFAULT_STATE.sort,
     order: order === 'asc' || order === 'desc' ? order : DEFAULT_STATE.order,
     limit: PAGE_SIZES.find((n) => n === limit) ?? DEFAULT_STATE.limit,

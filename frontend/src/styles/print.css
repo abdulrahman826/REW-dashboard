@@ -107,3 +107,16 @@
     break-inside: auto;
   }
 }
+
+@media print {
+  .report-summary,
+  .quote-table[aria-label^='Report by'] {
+    break-inside: auto;
+  }
+  .report-summary th {
+    font-weight: 600;
+  }
+  .quote-sheet .table-scroll {
+    overflow: visible;
+  }
+}
