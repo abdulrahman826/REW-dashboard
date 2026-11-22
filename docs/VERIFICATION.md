@@ -74,7 +74,7 @@ Findings from this run:
 
 ## 5. Upgrade phases 0-2 (branch `claude/changes`, 2026-11-22)
 
-Run on the development PC with temporary databases only. The installed copy in `%LOCALAPPDATA%ew-dashboard`, its backups, scheduled tasks and the firewall were not touched.
+Run on the development PC with temporary databases only. The installed copy in `%LOCALAPPDATA%\rew-dashboard`, its backups, scheduled tasks and the firewall were not touched.
 
 | Check | Phase 0 baseline (before any change) | After phases 1 and 2 |
 |---|---|---|
