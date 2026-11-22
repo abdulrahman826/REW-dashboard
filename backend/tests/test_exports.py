@@ -14,7 +14,7 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 EVIL = '=HYPERLINK("http://example.invalid","x")'     # a customer name typed by a user
 MONEY_FMT, KG_FMT, DATE_FMT = "#,##0.00", "0.000", "DD-MMM-YYYY"
 ORDER_MONEY = ["Price/kg", "Amount", "Paid", "Due", "Sheet cost", "Margin", "Est. unrealized scrap value"]
-ORDER_HEADERS = ["No.", "Date", "Customer", "Kind", "Size W x H (in)", "Thickness (mm)", "Pieces", "Weight (kg)",
+ORDER_HEADERS = ["No.", "Date", "Customer", "Kind", "Size H x W (in)", "Thickness (mm)", "Pieces", "Weight (kg)",
                  "Price/kg", "Amount", "Paid", "Due", "Status", "Sheet cost", "Margin",
                  "Est. unrealized scrap value", "Rates source", "Notes"]
 URLS = ["/api/export/orders.xlsx", "/api/export/dues.xlsx", "/api/export/payments.xlsx",
@@ -132,11 +132,11 @@ def test_orders_export_equals_jobs_json(api_owner, data):
         assert v["Est. unrealized scrap value"] == opt(j["est_scrap_value"])
         assert v["Rates source"] == j["rates_source"].capitalize() and v["Notes"] == j["notes"]
         if j["kind"] == "cut":
-            assert v["Size W x H (in)"] == f"{float(j['width_in']):g} x {float(j['height_in']):g}"
+            assert v["Size H x W (in)"] == f"{float(j['height_in']):g} x {float(j['width_in']):g}"
             assert v["Thickness (mm)"] == float(j["thickness_mm"]) and v["Pieces"] == j["pieces"]
             assert v["Weight (kg)"] == float(j["weight_kg"]) and v["Price/kg"] == float(j["price_per_kg"])
         else:
-            assert v["Pieces"] is None and v["Weight (kg)"] is None and v["Size W x H (in)"] is None
+            assert v["Pieces"] is None and v["Weight (kg)"] is None and v["Size H x W (in)"] is None
     assert any(vals(r)["Status"] == "PAID" for r in rows) and any(vals(r)["Status"] == "DUE" for r in rows)
     assert any(vals(r)["Rates source"] == "Default" for r in rows)       # the assistant's order
 
@@ -364,7 +364,7 @@ def test_statement_export(api_owner, data):
     # orders: every live order of this customer, oldest first, customer-facing columns only
     headers, rows, total = table(wb["Orders"])
     jobs = api_owner.get("/api/jobs", params={"customer_id": cid, "limit": 1000, "sort": "order_date", "order": "asc"}).json()["items"]
-    assert headers == ["No.", "Date", "Kind", "Size W x H (in)", "Thickness (mm)", "Pieces", "Weight (kg)", "Price/kg",
+    assert headers == ["No.", "Date", "Kind", "Size H x W (in)", "Thickness (mm)", "Pieces", "Weight (kg)", "Price/kg",
                        "Amount", "Paid", "Due", "Status"]
     assert [r["No."].value for r in rows] == [j["order_no"] for j in jobs] and len(rows) == 2
     for rec, j in zip(rows, jobs):

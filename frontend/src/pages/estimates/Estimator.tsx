@@ -34,8 +34,8 @@ export const RATES_MISSING_MESSAGE =
 const FIELD_OF: Partial<Record<keyof EstimateValues, FieldName>> = {
   customer: 'customer',
   pieces: 'pieces',
-  sideA: 'sideA',
-  sideB: 'sideB',
+  height: 'height',
+  width: 'width',
   thickness: 'thickness',
   otherThickness: 'thickness',
   sell: 'sell',
@@ -221,28 +221,28 @@ function EstimatorForm({ reference, isOwner, initial, rateLabel, notices }: Prop
                 />
               )}
             </FormField>
-            <FormField label="Side A (in)" required error={errorOf('sideA')}>
+            <FormField label="Height (in)" required error={errorOf('height')}>
               {(p) => (
                 <NumberField
                   {...p}
-                  data-field="sideA"
-                  value={values.sideA}
-                  onChange={(v) => set('sideA', v)}
-                  onBlur={blur('sideA')}
+                  data-field="height"
+                  value={values.height}
+                  onChange={(v) => set('height', v)}
+                  onBlur={blur('height')}
                 />
               )}
             </FormField>
           </div>
 
           <div className="grid-2">
-            <FormField label="Side B (in)" required error={errorOf('sideB')}>
+            <FormField label="Width (in)" required error={errorOf('width')}>
               {(p) => (
                 <NumberField
                   {...p}
-                  data-field="sideB"
-                  value={values.sideB}
-                  onChange={(v) => set('sideB', v)}
-                  onBlur={blur('sideB')}
+                  data-field="width"
+                  value={values.width}
+                  onChange={(v) => set('width', v)}
+                  onBlur={blur('width')}
                 />
               )}
             </FormField>

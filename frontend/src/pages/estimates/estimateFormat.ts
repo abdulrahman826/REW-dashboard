@@ -10,7 +10,11 @@ export function plain(decimal: string): string {
 
 export function sizeText(e: EstimateOut): string {
   const i = e.inputs;
-  return `${plain(i.side_a_in)} × ${plain(i.side_b_in)} in`;
+  if (i.height_in === undefined || i.width_in === undefined) {
+    // saved before the Height / Width change: the two sizes were typed as "Side A" and "Side B", meaning unknown
+    return `Side A ${plain(i.side_a_in ?? '')} × Side B ${plain(i.side_b_in ?? '')} in (entered before the Height/Width change - check the sizes before ordering)`;
+  }
+  return `H ${plain(i.height_in)} × W ${plain(i.width_in)} in`;
 }
 
 export function sizeLine(e: EstimateOut): string {

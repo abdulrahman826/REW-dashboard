@@ -27,7 +27,7 @@ const SEARCH_DELAY_MS = 300;
 
 export function sizeText(job: JobOut): string {
   if (job.kind === 'extra_cutting') return 'Extra cutting';
-  return `${job.width_in} × ${job.height_in} in, ${job.thickness_mm} mm × ${job.pieces}`;
+  return `H ${job.height_in} × W ${job.width_in} in, ${job.thickness_mm} mm × ${job.pieces}`;
 }
 
 export default function OrdersList() {

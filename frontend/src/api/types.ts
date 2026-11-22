@@ -357,8 +357,8 @@ export interface CalcOrderResult {
 }
 export interface EstimateRequest {
   pieces: number;
-  side_a_in: number | string;
-  side_b_in: number | string;
+  height_in: number | string;
+  width_in: number | string;
   thickness_mm: number | string;
   sell_per_kg: number | string;
   loss_share?: number | string;
@@ -390,8 +390,13 @@ export interface EstimateOut {
   created_at: IsoTimestamp;
   inputs: {
     pieces: string;
-    side_a_in: string;
-    side_b_in: string;
+    /** estimates saved since the Height / Width change (`dim_v` 2) */
+    height_in?: string;
+    width_in?: string;
+    dim_v?: string;
+    /** estimates saved before it: "Side A" / "Side B", meaning unknown */
+    side_a_in?: string;
+    side_b_in?: string;
     thickness_mm: string;
     sell_per_kg: string;
     loss_share: string;
@@ -421,6 +426,8 @@ export interface OrderDraft {
   price_per_kg: number;
   estimate_id: number;
   forecast_weight_kg: number;
+  /** true when the estimate was saved before the Height / Width change: the sizes need checking */
+  legacy_sizes?: boolean;
 }
 
 // ---------- scrap sales (owner) ----------

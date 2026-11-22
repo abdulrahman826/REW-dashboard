@@ -12,8 +12,8 @@ import {
 const filled = (over: Partial<EstimateValues> = {}): EstimateValues => ({
   ...blankEstimate(8.2),
   pieces: '2',
-  sideA: '9',
-  sideB: '88',
+  height: '9',
+  width: '88',
   thickness: '3',
   sell: '200',
   sheetCost: '86',
@@ -66,10 +66,10 @@ describe('validation', () => {
   });
   it('uses the API bounds for the other fields', () => {
     const e = validateEstimate(
-      filled({ pieces: '0', sideA: '0', sideB: '10001', thickness: '', sell: '0' }),
+      filled({ pieces: '0', height: '0', width: '10001', thickness: '', sell: '0' }),
       { isOwner: true },
     );
-    expect(Object.keys(e).sort()).toEqual(['pieces', 'sell', 'sideA', 'sideB', 'thickness']);
+    expect(Object.keys(e).sort()).toEqual(['height', 'pieces', 'sell', 'thickness', 'width']);
     expect(validateEstimate(filled({ pieces: '1.5' }), { isOwner: true }).pieces).toMatch(/whole number/);
   });
   it('owner rates: both or neither; density must be positive', () => {
@@ -88,8 +88,8 @@ describe('request bodies', () => {
     const body = estimateRequest(filled({ density: '9', sheetCost: '1', scrap: '2' }), false);
     expect(body).toEqual({
       pieces: 2,
-      side_a_in: '9',
-      side_b_in: '88',
+      height_in: '9',
+      width_in: '88',
       thickness_mm: '3',
       sell_per_kg: '200',
       loss_share: '0.3',
@@ -97,13 +97,13 @@ describe('request bodies', () => {
     const create = estimateCreate(filled({ customer: ' Test Customer A ', note: ' hi ' }), false);
     expect(Object.keys(create).sort()).toEqual([
       'customer_name',
+      'height_in',
       'loss_share',
       'note',
       'pieces',
       'sell_per_kg',
-      'side_a_in',
-      'side_b_in',
       'thickness_mm',
+      'width_in',
     ]);
     expect(create.customer_name).toBe('Test Customer A');
     expect(create.note).toBe('hi');
@@ -111,8 +111,8 @@ describe('request bodies', () => {
   it('owner: also density and both rates; blank rates are omitted so the Settings defaults apply', () => {
     expect(estimateRequest(filled(), true)).toEqual({
       pieces: 2,
-      side_a_in: '9',
-      side_b_in: '88',
+      height_in: '9',
+      width_in: '88',
       thickness_mm: '3',
       sell_per_kg: '200',
       loss_share: '0.3',
@@ -139,8 +139,8 @@ describe('request bodies', () => {
 describe('server errors', () => {
   it('maps API field names to form fields with their labels', () => {
     expect(
-      mapEstimateErrors({ side_a_in: 'must be at least 1', loss_share: 'must be at most 1', unknown: 'x' }),
-    ).toEqual({ sideA: 'Side A must be at least 1', lossPercent: 'Loss share must be at most 1' });
+      mapEstimateErrors({ height_in: 'must be at least 1', loss_share: 'must be at most 1', unknown: 'x' }),
+    ).toEqual({ height: 'Height must be at least 1', lossPercent: 'Loss share must be at most 1' });
     expect(mapEstimateErrors(undefined)).toEqual({});
   });
 });

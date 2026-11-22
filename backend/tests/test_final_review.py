@@ -103,7 +103,7 @@ def test_absurd_order_input_is_422(api_owner, bad):
 
 
 @pytest.mark.parametrize("bad", [{"sell_per_kg": 1e30}, {"sell_per_kg": 0}, {"loss_share": 1}, {"loss_share": -0.1},
-                                 {"side_a_in": 10001}, {"pieces": 10**20}, {"scrap_per_kg": 1e9}])
+                                 {"height_in": 10001}, {"pieces": 10**20}, {"scrap_per_kg": 1e9}])
 def test_absurd_estimate_input_is_422(api_owner, bad):
     assert api_owner.post("/api/calc/estimate", json={**EST, **bad}).status_code == 422
     assert api_owner.post("/api/estimates", json={**EST, **bad}).status_code == 422

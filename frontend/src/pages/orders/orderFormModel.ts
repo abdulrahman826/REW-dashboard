@@ -94,8 +94,8 @@ export const SERVER_FIELD: Record<string, FieldName> = {
 export const FIELD_ORDER: FieldName[] = [
   'customer',
   'date',
-  'width',
   'height',
+  'width',
   'thickness',
   'pieces',
   'weight',

@@ -65,16 +65,19 @@ test('assistant: no owner navigation, owner routes refused, no owner-only key in
 
   await page.goto('/estimates/new');
   await page.getByLabel('Pieces').fill('3');
-  await page.getByLabel('Side A (in)').fill('10');
-  await page.getByLabel('Side B (in)').fill('20');
+  await page.getByLabel('Height (in)').fill('10');
+  await page.getByLabel('Width (in)').fill('20');
   await page.getByLabel('Thickness (mm)').selectOption({ label: '2 mm' });
   await page.getByLabel('Sell price per kg (₹)').fill('150');
   await page.getByRole('button', { name: 'Save estimate' }).click();
   await expect(page).toHaveURL(/\/estimates\/\d+$/);
   await expect(page.getByRole('heading', { name: /Estimate #\d+/ })).toBeVisible();
 
+  // the heading renders before the data request goes out: wait for the response, or the next goto can cancel it
+  const dashboard = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/dashboard');
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await dashboard;
   await page.goto('/customers');
   await expect(page.getByRole('cell', { name: 'Test Customer Z' })).toBeVisible();
   await page.goto('/payments');

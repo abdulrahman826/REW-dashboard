@@ -142,7 +142,7 @@ function OrderView({ orderId }: { orderId: number }) {
             {!extra ? (
               <>
                 <Row label="Size">
-                  {job.width_in} × {job.height_in} in
+                  H {job.height_in} × W {job.width_in} in
                 </Row>
                 <Row label="Thickness">{job.thickness_mm} mm</Row>
                 <Row label="Pieces">{job.pieces}</Row>

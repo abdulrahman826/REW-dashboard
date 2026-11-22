@@ -60,7 +60,7 @@ def test_calc_rejects_bad_input_with_422(owner):
 
 
 def test_estimate_preview_and_save(owner):
-    body = dict(pieces=2, side_a_in=9, side_b_in=88, thickness_mm=3, density=8.2, sell_per_kg=200,
+    body = dict(pieces=2, height_in=9, width_in=88, thickness_mm=3, density=8.2, sell_per_kg=200,
                 sheet_cost_per_kg=86, scrap_per_kg=33, loss_share=0.3)
     assert abs(owner.post("/api/calc/estimate", json=body).json()["total_weight_kg"] - 25.139562624) < 1e-6
     assert owner.post("/api/estimates", json=body).status_code == 201
@@ -130,7 +130,7 @@ def test_customer_search(owner):
 
 
 def test_estimate_can_be_read_back_and_linked_to_an_order(owner):
-    body = dict(pieces=2, side_a_in=9, side_b_in=88, thickness_mm=3, sell_per_kg=200, sheet_cost_per_kg=86,
+    body = dict(pieces=2, height_in=9, width_in=88, thickness_mm=3, sell_per_kg=200, sheet_cost_per_kg=86,
                 scrap_per_kg=33, loss_share=0.3)
     eid = owner.post("/api/estimates", json=body).json()["id"]
     got = owner.get(f"/api/estimates/{eid}").json()

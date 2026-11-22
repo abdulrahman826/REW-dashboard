@@ -26,7 +26,7 @@ describe('EstimateDetail', () => {
     expect(screen.getByText(/Test Customer A/)).toBeInTheDocument();
     expect(screen.getByText('Internal note about the job')).toBeInTheDocument();
     const inputs = screen.getByRole('region', { name: 'Inputs' });
-    expect(within(inputs).getByText('9 × 88 in')).toBeInTheDocument();
+    expect(within(inputs).getByText('H 9 × W 88 in')).toBeInTheDocument();
     expect(within(inputs).getByText('3 mm')).toBeInTheDocument();
     expect(within(inputs).getByText('30 %')).toBeInTheDocument();
     expect(within(inputs).getByText('₹200')).toBeInTheDocument();

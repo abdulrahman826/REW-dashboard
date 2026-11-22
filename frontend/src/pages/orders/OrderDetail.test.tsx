@@ -36,7 +36,7 @@ describe('order detail', () => {
     const order = screen.getByRole('region', { name: 'Order' });
     expect(order).toHaveTextContent('Test Customer A');
     expect(order).toHaveTextContent('20-Oct-2026');
-    expect(order).toHaveTextContent('12 × 48 in');
+    expect(order).toHaveTextContent('H 48 × W 12 in');
     expect(order).toHaveTextContent('2 mm');
     expect(order).toHaveTextContent('10.000 kg');
     expect(order).toHaveTextContent('Cash');

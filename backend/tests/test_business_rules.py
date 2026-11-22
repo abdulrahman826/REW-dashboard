@@ -157,8 +157,8 @@ def test_no_audit_row_when_service_call_raises_value_error(session, user):
         lambda: svc.update_job(session, user, job.id, pieces=0),
         lambda: svc.soft_delete_job(session, user, job.id, " "),
         lambda: pay(session, user, job, 0),
-        lambda: svc.save_estimate(session, user, customer_name="Test Customer B", pieces=0, side_a_in=9,
-                                  side_b_in=88, thickness_mm=3, density="8.2", sell_per_kg=200,
+        lambda: svc.save_estimate(session, user, customer_name="Test Customer B", pieces=0, height_in=9,
+                                  width_in=88, thickness_mm=3, density="8.2", sell_per_kg=200,
                                   sheet_cost_per_kg=86, scrap_per_kg=33, loss_share="0.3"),
     ]
     for call in bad_calls:

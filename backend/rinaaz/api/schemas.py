@@ -74,8 +74,8 @@ class ExtraIn(BaseModel):
 
 class EstimateIn(BaseModel):
     pieces: Pieces
-    side_a_in: Inches
-    side_b_in: Inches
+    height_in: Inches
+    width_in: Inches
     thickness_mm: Mm
     sell_per_kg: Price
     loss_share: Annotated[Decimal, Field(ge=0, lt=1)] = Decimal("0.3")

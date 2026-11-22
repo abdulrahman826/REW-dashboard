@@ -108,7 +108,7 @@ def test_payment_must_be_positive(session, user):
 
 
 def test_save_estimate_stores_inputs_and_results(session, user):
-    e = svc.save_estimate(session, user, customer_name=None, pieces=2, side_a_in=9, side_b_in=88, thickness_mm=3,
+    e = svc.save_estimate(session, user, customer_name=None, pieces=2, height_in=9, width_in=88, thickness_mm=3,
                           density="8.2", sell_per_kg=200, sheet_cost_per_kg=86, scrap_per_kg=33, loss_share="0.3")
     assert e.results["total_weight_kg"].startswith("25.139562624")
 

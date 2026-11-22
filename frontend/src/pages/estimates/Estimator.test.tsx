@@ -58,8 +58,8 @@ const ready = () => screen.findByRole('heading', { name: 'New estimate' });
 
 async function fill(user: UserEvt) {
   await user.type(field(/^Pieces/), '2');
-  await user.type(field(/^Side A/), '9');
-  await user.type(field(/^Side B/), '88');
+  await user.type(field(/^Height/), '9');
+  await user.type(field(/^Width/), '88');
   await user.selectOptions(field(/^Thickness \(mm\)/), '3');
   await user.type(field(/^Sell price per kg/), '200');
 }
@@ -91,8 +91,8 @@ describe('estimator: roles', () => {
     }
     expect(bodies(calls, 'POST /estimates')[0]).toEqual({
       pieces: 2,
-      side_a_in: '9',
-      side_b_in: '88',
+      height_in: '9',
+      width_in: '88',
       thickness_mm: '3',
       sell_per_kg: '200',
       loss_share: '0.3',
@@ -132,8 +132,8 @@ describe('estimator: roles', () => {
     await screen.findByText('detail page');
     expect(bodies(calls, 'POST /estimates')[0]).toEqual({
       pieces: 2,
-      side_a_in: '9',
-      side_b_in: '88',
+      height_in: '9',
+      width_in: '88',
       thickness_mm: '3',
       sell_per_kg: '200',
       loss_share: '0.3',
@@ -222,8 +222,8 @@ describe('estimator: errors and gating', () => {
         'POST /estimates': {
           status: 422,
           body: {
-            detail: 'side_a_in: must be at most 10000',
-            errors: [{ field: 'side_a_in', message: 'must be at most 10000' }],
+            detail: 'height_in: must be at most 10000',
+            errors: [{ field: 'height_in', message: 'must be at most 10000' }],
           },
         },
       }),
@@ -232,9 +232,9 @@ describe('estimator: errors and gating', () => {
     await ready();
     await fill(user);
     await user.click(screen.getByRole('button', { name: 'Save estimate' }));
-    expect(await screen.findByText('Side A must be at most 10000')).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('side_a_in: must be at most 10000');
-    expect(field(/^Side A/)).toHaveFocus();
+    expect(await screen.findByText('Height must be at most 10000')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('height_in: must be at most 10000');
+    expect(field(/^Height/)).toHaveFocus();
   });
 
   it('a rule 422 (no field) is shown as a banner and keeps the form', async () => {

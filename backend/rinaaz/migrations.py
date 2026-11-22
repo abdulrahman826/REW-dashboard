@@ -6,7 +6,6 @@ staged copy (spec F.1a). DDL here is frozen text, never generated from the curre
 producing the old shape after the models change.
 
 Also here: the row counts and legacy report totals that every migration, restore and new backup is checked against."""
-import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -133,7 +132,3 @@ def legacy_totals(con: sqlite3.Connection) -> dict[str, str]:
             "scrap_sold_paise": str(one("SELECT sum(amount_paise) FROM scrap_sales WHERE voided_at IS NULL")),
             "audit_rows": str(one("SELECT count(*) FROM audit_log"))}
 
-
-def fingerprint(con: sqlite3.Connection) -> str:
-    """Counts + totals as one stable JSON string (for manifests and comparisons)."""
-    return json.dumps({"table_counts": table_counts(con), "totals": legacy_totals(con)}, sort_keys=True)

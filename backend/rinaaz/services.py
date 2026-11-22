@@ -344,17 +344,23 @@ def soft_delete_job(s: Session, user: User, job_id: int, reason: str) -> None:
 ESTIMATE_RENAMES = {"scrap_value": "est_scrap_value", "margin_incl_scrap": "margin_incl_est_scrap"}   # unrealized (D-1)
 
 
-def estimate_calc(s: Session, *, density=None, sheet_cost_per_kg=None, scrap_per_kg=None, **inputs) -> tuple[dict, dict]:
-    """(resolved inputs, results). Omitted rates -> the owner's defaults, omitted density -> Material (D-6, D-9)."""
+DIM_V = 2        # estimates saved with `height_in` / `width_in`; older ones hold `side_a_in` / `side_b_in` (D-23)
+
+
+def estimate_calc(s: Session, *, height_in, width_in, density=None, sheet_cost_per_kg=None, scrap_per_kg=None,
+                  **inputs) -> tuple[dict, dict]:
+    """(resolved inputs, results). Omitted rates -> the owner's defaults, omitted density -> Material (D-6, D-9).
+    The plate weight is symmetric in the two sizes, so height/width only matter for what is stored and shown."""
     sheet, scrap, _ = resolve_rates(s, sheet_cost_per_kg, scrap_per_kg)
     inputs |= dict(density=calc.d(density) if density is not None else default_density(s),
                    sheet_cost_per_kg=sheet, scrap_per_kg=scrap)
-    f = calc.estimate_figures(**inputs)
-    return inputs, {ESTIMATE_RENAMES.get(k, k): v for k, v in f.__dict__.items()}
+    f = calc.estimate_figures(side_a_in=height_in, side_b_in=width_in, **inputs)
+    stored = dict(height_in=height_in, width_in=width_in, dim_v=DIM_V, **inputs)
+    return stored, {ESTIMATE_RENAMES.get(k, k): v for k, v in f.__dict__.items()}
 
 
 def save_estimate(s: Session, user: User, *, customer_name: str | None, note: str | None = None, **given) -> Estimate:
-    """given: pieces, side_a_in, side_b_in, thickness_mm, sell_per_kg, loss_share; optional density and both rates."""
+    """given: pieces, height_in, width_in, thickness_mm, sell_per_kg, loss_share; optional density and both rates."""
     inputs, results = estimate_calc(s, **given)
     customer = get_or_create_customer(s, user, customer_name) if customer_name else None
     e = Estimate(customer_id=customer.id if customer else None, created_by=user.id, note=note or None,
@@ -385,8 +391,10 @@ def order_draft(s: Session, estimate_id: int) -> dict:
     if e is None:
         raise NotFound(f"estimate {estimate_id}")
     i = e.inputs
+    legacy = "dim_v" not in i               # saved when the sizes were "Side A" / "Side B": keep the mapping it always had
+    width, height = (i["side_a_in"], i["side_b_in"]) if legacy else (i["width_in"], i["height_in"])
     return {"customer_name": s.get(Customer, e.customer_id).name if e.customer_id else None,
-            "width_in": calc.d(i["side_a_in"]), "height_in": calc.d(i["side_b_in"]),
+            "width_in": calc.d(width), "height_in": calc.d(height), "legacy_sizes": legacy,
             "thickness_mm": calc.d(i["thickness_mm"]), "pieces": int(i["pieces"]),
             "price_per_kg": calc.d(i["sell_per_kg"]), "estimate_id": e.id,
             "forecast_weight_kg": calc.d(e.results["usable_weight_kg"])}

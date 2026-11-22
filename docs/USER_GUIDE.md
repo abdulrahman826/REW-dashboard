@@ -8,7 +8,7 @@ Start: open the address your supervisor gave you (on the shop PC: `http://127.0.
 
 1. Menu **Orders** > **New order**.
 2. Choose or type the **customer**. Typing a new name creates the customer. Use the existing one if it is listed, to avoid duplicates.
-3. Enter the **order date**, **width and height (inches)**, **thickness (mm)**, **pieces**, the **measured weight (kg)** of the cut pieces (from the scale, not the estimate), and the **price per kg**.
+3. Enter the **order date**, **height and width (inches)**, **thickness (mm)**, **pieces**, the **measured weight (kg)** of the cut pieces (from the scale, not the estimate), and the **price per kg**.
 4. The calculation panel updates as you type: sheet weight, waste and the **amount, rounded to whole rupees**. [O] also sees sheet cost and margin; [O] fields "Sheet cost per kg", "Scrap price per kg" and density are prefilled from your previous order ("prefilled from order #N - confirm") and can be changed. The assistant does not enter these; the order uses the owner's default rates and is marked "rates to review" for the owner.
 5. Optionally choose the **payment mode** and tick that it is already paid, and add notes.
 6. **Create order**. You land on the order page. For work without a cut calculation, tick **Extra cutting (amount only, no size or weight)** at the top of the form and enter just an amount; it needs no rates.
@@ -32,7 +32,7 @@ If the owner has not set default rates, the assistant cannot create orders and g
 
 ## 4. Estimate and quotation
 
-1. Menu **Estimates** > **New estimate**. Enter pieces, side A and side B (inches), thickness, your selling price per kg and the loss share (default 30 %; change it for the design).
+1. Menu **Estimates** > **New estimate**. Enter pieces, **height and width (inches)**, thickness, your selling price per kg and the loss share (default 30 %; change it for the design).
 2. The results show total weight, usable weight, loss weight and the sell value. (The assistant needs the owner's default rates to be set; [O] additionally sees material cost and margin and can change density and rates.)
 3. **Save estimate** (customer optional). Open it and **Print quotation**: a page headed with the business details from Settings, customer, size, thickness, pieces, estimated weight, price per kg and the rounded total, marked "Estimate - not an invoice". It contains no cost, margin or scrap.
 4. When the customer agrees: open the estimate and press **Create order**. The inputs are copied and linked to the estimate; the estimated weight is only a hint: **you must enter the measured weight**.

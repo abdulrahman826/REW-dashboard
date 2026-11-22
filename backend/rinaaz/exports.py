@@ -105,13 +105,13 @@ def _bytes(wb: Workbook) -> bytes:
 # ---------- orders ----------
 ORDER_COLS = {                       # header: (width, number format, totalled)
     "No.": (8, COUNT, False), "Date": (13, DATE, False), "Customer": (26, None, False), "Kind": (14, None, False),
-    "Size W x H (in)": (16, None, False), "Thickness (mm)": (14, "General", False), "Pieces": (9, COUNT, False),
+    "Size H x W (in)": (16, None, False), "Thickness (mm)": (14, "General", False), "Pieces": (9, COUNT, False),
     "Weight (kg)": (12, KG, False), "Price/kg": (11, MONEY, False), "Amount": (14, MONEY, True),
     "Paid": (14, MONEY, True), "Due": (14, MONEY, True), "Status": (9, None, False),
     "Sheet cost": (14, MONEY, True), "Margin": (14, MONEY, True),
     "Est. unrealized scrap value": (18, MONEY, "positive"), "Rates source": (13, None, False), "Notes": (36, None, False),
 }
-CUSTOMER_ORDER_COLS = ["No.", "Date", "Kind", "Size W x H (in)", "Thickness (mm)", "Pieces", "Weight (kg)", "Price/kg",
+CUSTOMER_ORDER_COLS = ["No.", "Date", "Kind", "Size H x W (in)", "Thickness (mm)", "Pieces", "Weight (kg)", "Price/kg",
                        "Amount", "Paid", "Due", "Status"]
 
 
@@ -122,7 +122,7 @@ def _order_cells(j: dict) -> dict:
     return {
         "No.": j["order_no"], "Date": j["order_date"], "Customer": j["customer"],
         "Kind": "Cut" if cut else "Extra cutting",
-        "Size W x H (in)": f"{float(j['width_in']):g} x {float(j['height_in']):g}" if cut else None,
+        "Size H x W (in)": f"{float(j['height_in']):g} x {float(j['width_in']):g}" if cut else None,
         "Thickness (mm)": _num(j["thickness_mm"]), "Pieces": j["pieces"], "Weight (kg)": _num(j["weight_kg"]),
         "Price/kg": _num(j["price_per_kg"]), "Amount": j["amount_rupees"], "Paid": _rupees(j["paid_paise"]),
         "Due": _rupees(j["due_paise"]), "Status": j["status"], "Sheet cost": j.get("sheet_cost"),

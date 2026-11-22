@@ -224,7 +224,7 @@ def build_two(session, user):
     svc.add_payment(session, user, customer_id=a1.customer_id, paid_on=D1, amount_rupees=70)         # credit
     voided = svc.add_payment(session, user, customer_id=a1.customer_id, paid_on=D1, amount_rupees=5)[0]
     svc.void_payment(session, user, voided.id, "typo")
-    svc.save_estimate(session, user, customer_name="Test Customer A", pieces=2, side_a_in=9, side_b_in=88,
+    svc.save_estimate(session, user, customer_name="Test Customer A", pieces=2, height_in=9, width_in=88,
                       thickness_mm=3, density=8.2, sell_per_kg=200, sheet_cost_per_kg=86, scrap_per_kg=33,
                       loss_share=0.3)
     b1 = job(session, user, "Test Customer B", price_per_kg=120)                                       # Rs 1200

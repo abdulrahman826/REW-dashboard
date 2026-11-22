@@ -34,7 +34,7 @@ describe('EstimatesList', () => {
     expect(within(first).getByText('Test Customer B')).toBeInTheDocument();
     expect(within(first).getByText('Order #31')).toBeInTheDocument();
     expect(within(first).getByText('₹3,520')).toBeInTheDocument();
-    expect(within(first).getByText('9 × 88 in, 3 mm × 2')).toBeInTheDocument();
+    expect(within(first).getByText('H 9 × W 88 in, 3 mm × 2')).toBeInTheDocument();
     expect(within(first).getByText('17.598 kg')).toBeInTheDocument();
     const second = within(table).getByRole('row', { name: /#4/ });
     expect(within(second).queryByText(/Order #/)).not.toBeInTheDocument();

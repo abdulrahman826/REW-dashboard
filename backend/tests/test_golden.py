@@ -36,7 +36,8 @@ def test_order_vector_through_api(api_owner):
 
 
 def test_estimate_vector_through_api(api_owner):
-    r = api_owner.post("/api/calc/estimate", json=EST["inputs"])
+    api_names = {"side_a_in": "height_in", "side_b_in": "width_in"}      # the Excel vector keeps Side A / Side B (D-23)
+    r = api_owner.post("/api/calc/estimate", json={api_names.get(k, k): v for k, v in EST["inputs"].items()})
     assert r.status_code == 200
     renamed = {"scrap_value": "est_scrap_value", "margin_incl_scrap": "margin_incl_est_scrap"}   # per docs/API.md
     for k, v in EST["expected"].items():

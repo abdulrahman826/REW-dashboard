@@ -5,8 +5,8 @@ import { parseDecimalInput } from '../../lib/format';
 export interface EstimateValues {
   customer: string;
   pieces: string;
-  sideA: string;
-  sideB: string;
+  height: string;
+  width: string;
   /** thickness in mm; typed in a box when `otherThickness` is on, otherwise one of the Settings list */
   thickness: string;
   otherThickness: boolean;
@@ -23,8 +23,8 @@ export interface EstimateValues {
 export type FieldName =
   | 'customer'
   | 'pieces'
-  | 'sideA'
-  | 'sideB'
+  | 'height'
+  | 'width'
   | 'thickness'
   | 'sell'
   | 'lossPercent'
@@ -39,8 +39,8 @@ export const DEFAULT_LOSS_PERCENT = '30';
 export const FIELD_LABEL: Record<FieldName, string> = {
   customer: 'Customer',
   pieces: 'Pieces',
-  sideA: 'Side A',
-  sideB: 'Side B',
+  height: 'Height',
+  width: 'Width',
   thickness: 'Thickness',
   sell: 'Sell price per kg',
   lossPercent: 'Loss share',
@@ -54,8 +54,8 @@ export const FIELD_LABEL: Record<FieldName, string> = {
 const SERVER_FIELD: Record<string, FieldName> = {
   customer_name: 'customer',
   pieces: 'pieces',
-  side_a_in: 'sideA',
-  side_b_in: 'sideB',
+  height_in: 'height',
+  width_in: 'width',
   thickness_mm: 'thickness',
   sell_per_kg: 'sell',
   loss_share: 'lossPercent',
@@ -69,8 +69,8 @@ const SERVER_FIELD: Record<string, FieldName> = {
 export const FIELD_ORDER: FieldName[] = [
   'customer',
   'pieces',
-  'sideA',
-  'sideB',
+  'height',
+  'width',
   'thickness',
   'sell',
   'lossPercent',
@@ -93,8 +93,8 @@ export function blankEstimate(density: number | null): EstimateValues {
   return {
     customer: '',
     pieces: '',
-    sideA: '',
-    sideB: '',
+    height: '',
+    width: '',
     thickness: '',
     otherThickness: false,
     sell: '',
@@ -165,8 +165,8 @@ export function validateEstimate(v: EstimateValues, { isOwner }: { isOwner: bool
     { min: 1, max: 1_000_000, integer: true },
     'the number of pieces',
   );
-  e.sideA = checkNumber('Side A', v.sideA, { gt: 0, max: 10_000 }, 'side A in inches');
-  e.sideB = checkNumber('Side B', v.sideB, { gt: 0, max: 10_000 }, 'side B in inches');
+  e.height = checkNumber('Height', v.height, { gt: 0, max: 10_000 }, 'the height in inches');
+  e.width = checkNumber('Width', v.width, { gt: 0, max: 10_000 }, 'the width in inches');
   e.thickness = checkNumber('Thickness', v.thickness, { gt: 0, max: 1_000 }, 'the thickness in mm');
   e.sell = checkNumber('Sell price per kg', v.sell, { gt: 0, max: 1_000_000 }, 'the sell price per kg');
   if (v.lossPercent.trim() === '') e.lossPercent = 'Enter the loss share as a percentage (30 is usual)';
@@ -202,8 +202,8 @@ export function estimateRequest(v: EstimateValues, isOwner: boolean): EstimateRe
   if (Object.keys(validateEstimate(v, { isOwner })).length > 0) return null;
   const body: EstimateRequest = {
     pieces: Number(v.pieces),
-    side_a_in: v.sideA,
-    side_b_in: v.sideB,
+    height_in: v.height,
+    width_in: v.width,
     thickness_mm: v.thickness,
     sell_per_kg: v.sell,
     loss_share: percentToFraction(v.lossPercent) ?? '',

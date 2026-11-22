@@ -9,8 +9,8 @@ afterEach(() => vi.unstubAllGlobals());
 
 const base: EstimateRequest = {
   pieces: 2,
-  side_a_in: '9',
-  side_b_in: '88',
+  height_in: '9',
+  width_in: '88',
   thickness_mm: '3',
   sell_per_kg: '200',
   loss_share: '0.3',

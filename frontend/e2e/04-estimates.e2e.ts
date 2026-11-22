@@ -7,8 +7,8 @@ test('estimate -> printable quotation without cost words -> order with the weigh
   await page.goto('/estimates/new');
   await page.getByRole('combobox', { name: 'Customer', exact: true }).fill('Test Customer E');
   await page.getByLabel('Pieces').fill('2');
-  await page.getByLabel('Side A (in)').fill('12');
-  await page.getByLabel('Side B (in)').fill('48');
+  await page.getByLabel('Height (in)').fill('12');
+  await page.getByLabel('Width (in)').fill('48');
   await page.getByLabel('Thickness (mm)').selectOption({ label: '2 mm' });
   await page.getByLabel('Sell price per kg (₹)').fill('145');
   await page.getByRole('button', { name: 'Save estimate' }).click();
@@ -31,8 +31,8 @@ test('estimate -> printable quotation without cost words -> order with the weigh
   await expect(page).toHaveURL(new RegExp(`/orders/new\\?estimate=${estimateId}$`));
   await expect(page.getByText(`Prefilled from estimate #${estimateId}`)).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Customer', exact: true })).toHaveValue('Test Customer E');
-  await expect(page.getByLabel('Width (in)')).toHaveValue('12');
-  await expect(page.getByLabel('Height (in)')).toHaveValue('48');
+  await expect(page.getByLabel('Height (in)')).toHaveValue('12');   // D-23: height stays height, width stays width
+  await expect(page.getByLabel('Width (in)')).toHaveValue('48');
   await expect(page.getByLabel('Pieces')).toHaveValue('2');
   await expect(page.getByLabel(/^Price per kg/)).toHaveValue('145');
   await expect(page.getByLabel('Thickness (mm)')).toHaveValue('2');

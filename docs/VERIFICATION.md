@@ -71,3 +71,21 @@ Findings from this run:
 6. **12-hour session**: log in, leave the browser idle until 12 hours have passed; the next action must show the re-login dialog and keep the page. (Alternatively set `RINAAZ_SESSION_HOURS=1` in `rinaaz.env`, restart, and check after one hour; restore the value.)
 7. **Restore rehearsal on the real installation** (when no one is working): `restore.ps1` with no name, then `restore.ps1 -Name <newest backup>`, confirm the data and the `pre-restore-*` copy, as in docs/OPERATIONS.md section 7.
 8. **Excel**: export Orders and Reports from the app and open them in Excel; check the totals row calculates.
+
+## 5. Upgrade phases 0-2 (branch `claude/changes`, 2026-11-22)
+
+Run on the development PC with temporary databases only. The installed copy in `%LOCALAPPDATA%ew-dashboard`, its backups, scheduled tasks and the firewall were not touched.
+
+| Check | Phase 0 baseline (before any change) | After phases 1 and 2 |
+|---|---|---|
+| `python -m pytest -q` (`backend/`) | 792 passed | **821 passed** (26 new migration/restore tests, 3 new Height/Width tests) |
+| `npm run typecheck`, `npm run lint` | clean | clean |
+| `npm test` (Vitest) | 499 passed (50 files) | **502 passed** (51 files) |
+| `npm run build` | not run | built |
+| `npm run e2e` (Playwright, Edge) | 15 passed, 1 failed | **16 passed** |
+
+* The baseline e2e failure was `01-auth` "assistant: no owner navigation ...": it asserted that `/api/dashboard` had been requested right after the Dashboard heading appeared, so it raced the request (it passed when run alone, twice). The test now waits for the dashboard response. No product code was involved.
+* Phase 1 evidence (`backend/tests/test_migrations.py`, frozen schema-3 SQL fixtures in `backend/tests/fixtures/`): v3 -> v4 loses no row and changes no total; a failing step rolls back and names itself; failure injected at each of steps 1-8 of the staged procedure leaves the live database logically identical (byte-identical for steps 1-5) with no staging or replaced folder left; rows that exist only in a write-ahead log survive preservation and replacement; a migration that drops rows or changes a total blocks the swap; a manifest that disagrees with its file blocks the swap; newer-than-program and unknown versions are refused; `migrate --dry-run` never changes the live file; the CLI `migrate` and `restore` of a v3 backup work end to end.
+* Phase 2 evidence: height 72 x width 48 reaches the order as 72 / 48; swapping the two sizes gives identical weights and money; the old `side_a_in` / `side_b_in` names are refused; an estimate saved before the change keeps its stored values, converts with the mapping it always had and is flagged; the Excel orders export header is `Size H x W (in)`; the Excel golden vectors are unchanged.
+
+**Not run:** the PowerShell operations drills (`ops\windows\drills\*.ps1`). They register a temporary scheduled task and install into a temporary home, so they were not run without the owner's say-so. `update.ps1` was changed (it now runs `migrate --yes` and, if the new program does not start, puts the pre-upgrade database back); it parses, but its update drill is still to be run. The payment-history reconstruction check of the specification (C.4) belongs to phase 3 and is not part of the staged validation yet.

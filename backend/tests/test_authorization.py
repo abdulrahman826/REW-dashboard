@@ -7,7 +7,7 @@ from rinaaz.models import User
 ORDER = dict(width_in=12, height_in=48, thickness_mm=2, pieces=2, weight_kg=10, price_per_kg=145,
              sheet_cost_per_kg=70, scrap_per_kg=33, density=7.9)
 JOB = {**ORDER, "customer_name": "Test Customer A", "order_date": "2026-10-21"}
-EST = dict(pieces=2, side_a_in=9, side_b_in=88, thickness_mm=3, density=8.2, sell_per_kg=200,
+EST = dict(pieces=2, height_in=9, width_in=88, thickness_mm=3, density=8.2, sell_per_kg=200,
            sheet_cost_per_kg=86, scrap_per_kg=33, loss_share=0.3)
 # Responses to an assistant must never contain any of these keys (D-6/D-8/D-9). Assistants never send rates or
 # density, on orders or estimates (the owner's defaults apply); sending them is a 403.

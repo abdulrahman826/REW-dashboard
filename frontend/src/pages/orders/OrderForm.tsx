@@ -96,8 +96,13 @@ function NewOrder() {
   const notices: string[] = [];
   let initial = blankValues(todayISO(), isOwner ? ref.density : null);
   const draftData: OrderDraft | undefined = draft.data;
-  if (draftData) initial = valuesFromDraft(draftData, ref, todayISO());
-  else if (estimateId !== null)
+  if (draftData) {
+    initial = valuesFromDraft(draftData, ref, todayISO());
+    if (draftData.legacy_sizes)
+      notices.push(
+        'This estimate was saved before the Height / Width change, so which size is the height is not recorded. Check Height and Width against the drawing before saving.',
+      );
+  } else if (estimateId !== null)
     notices.push(
       `Could not load estimate #${estimateId}: ${errorMessage(draft.error)}. Enter the order by hand.`,
     );
@@ -394,17 +399,6 @@ function OrderFormBody({
           ) : (
             <>
               <div className="grid-2">
-                <FormField label="Width (in)" required error={errorOf('width')}>
-                  {(p) => (
-                    <NumberField
-                      {...p}
-                      data-field="width"
-                      value={values.width}
-                      onChange={(v) => set('width', v)}
-                      onBlur={blur('width')}
-                    />
-                  )}
-                </FormField>
                 <FormField label="Height (in)" required error={errorOf('height')}>
                   {(p) => (
                     <NumberField
@@ -413,6 +407,17 @@ function OrderFormBody({
                       value={values.height}
                       onChange={(v) => set('height', v)}
                       onBlur={blur('height')}
+                    />
+                  )}
+                </FormField>
+                <FormField label="Width (in)" required error={errorOf('width')}>
+                  {(p) => (
+                    <NumberField
+                      {...p}
+                      data-field="width"
+                      value={values.width}
+                      onChange={(v) => set('width', v)}
+                      onBlur={blur('width')}
                     />
                   )}
                 </FormField>

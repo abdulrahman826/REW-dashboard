@@ -52,7 +52,7 @@ describe('orders list', () => {
     const row = (await screen.findByText('Test Customer A')).closest('tr')!;
     expect(row).toHaveTextContent('#12');
     expect(row).toHaveTextContent('20-Oct-2026');
-    expect(row).toHaveTextContent('12 × 48 in, 2 mm × 2');
+    expect(row).toHaveTextContent('H 48 × W 12 in, 2 mm × 2');
     expect(row).toHaveTextContent('10.000 kg');
     expect(row).toHaveTextContent('₹1,450');
     expect(row).toHaveTextContent('₹500');

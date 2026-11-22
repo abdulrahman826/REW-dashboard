@@ -150,7 +150,7 @@ describe('new order: roles', () => {
 });
 
 describe('new order: entry', () => {
-  it('tab order follows the brief: customer, date, width, height, thickness, pieces, weight, price, mode, paid, notes, Save', async () => {
+  it('tab order follows the brief: customer, date, height, width, thickness, pieces, weight, price, mode, paid, notes, Save', async () => {
     const user = userEvent.setup();
     stubApi(assistant());
     page();
@@ -158,8 +158,8 @@ describe('new order: entry', () => {
     expect(field(/^Customer/)).toHaveFocus(); // autofocus
     const expected = [
       /^Order date/,
-      /^Width/,
       /^Height/,
+      /^Width/,
       /^Thickness \(mm\)/,
       /^Pieces/,
       /^Measured weight/,
@@ -413,6 +413,7 @@ describe('new order: from an estimate', () => {
     price_per_kg: 150,
     estimate_id: 4,
     forecast_weight_kg: 6.3483744,
+    legacy_sizes: false,
   };
 
   it('fills the inputs, leaves the weight empty with a forecast hint, and links the estimate', async () => {
@@ -427,6 +428,8 @@ describe('new order: from an estimate', () => {
     await ready();
     expect(field(/^Customer/)).toHaveValue('Test Customer B');
     expect(field(/^Width/)).toHaveValue('12');
+    expect(field(/^Height/)).toHaveValue('48');
+    expect(screen.queryByText(/saved before the Height/i)).not.toBeInTheDocument();
     expect(field(/^Pieces/)).toHaveValue('3');
     expect(field(/^Price per kg/)).toHaveValue('150');
     expect(field(/^Thickness \(mm\)/)).toHaveValue('2');
@@ -440,6 +443,15 @@ describe('new order: from an estimate', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('detail page');
     expect(bodyOf(calls, 'POST /jobs')[0]).toMatchObject({ estimate_id: 4, weight_kg: '6.1', pieces: 3 });
+  });
+
+  it('an estimate saved before the Height / Width change asks for the sizes to be checked', async () => {
+    stubApi(assistant({ 'GET /estimates/4/order-draft': { body: { ...draft, legacy_sizes: true } } }));
+    page('/orders/new?estimate=4');
+    await ready();
+    expect(screen.getByText(/saved before the Height \/ Width change/i)).toBeInTheDocument();
+    expect(field(/^Height/)).toHaveValue('48');
+    expect(field(/^Width/)).toHaveValue('12');
   });
 
   it('a failing estimate lookup says so and leaves a blank form', async () => {

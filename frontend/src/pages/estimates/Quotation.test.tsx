@@ -47,7 +47,7 @@ describe('Quotation', () => {
     const cells = within(row)
       .getAllByRole('cell')
       .map((c) => c.textContent);
-    expect(cells).toEqual(['9 × 88 in', '3 mm', '2', '17.598 kg', '₹200', '₹3,520']);
+    expect(cells).toEqual(['H 9 × W 88 in', '3 mm', '2', '17.598 kg', '₹200', '₹3,520']);
     expect(within(doc).getByText(/rounded to whole rupees/i)).toBeInTheDocument();
     expect(within(doc).getByText('Prices valid for 7 days.')).toBeInTheDocument();
   });

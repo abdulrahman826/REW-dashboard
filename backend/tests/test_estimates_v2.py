@@ -7,7 +7,8 @@ import pytest
 from rinaaz import calc
 
 V = json.loads((Path(__file__).parent / "golden_vectors.json").read_text())["estimator_sheet1"]
-FULL = V["inputs"]                                   # owner body: density 8.2, rates 86 / 33
+# the golden vector keeps the Excel names (Side A / Side B); the API says height / width (D-23). Weights are symmetric.
+FULL = {{"side_a_in": "height_in", "side_b_in": "width_in"}.get(k, k): v for k, v in V["inputs"].items()}   # owner body: density 8.2, rates 86 / 33
 PLAIN = {k: v for k, v in FULL.items() if k not in ("density", "sheet_cost_per_kg", "scrap_per_kg")}
 FORBIDDEN = {"profit", "margin", "sheet_cost", "sheet_cost_per_kg", "scrap_per_kg", "scrap_value", "est_scrap_value",
              "material_cost", "margin_incl_est_scrap", "margin_incl_scrap", "excel_profit", "rates_source", "density"}
@@ -125,7 +126,7 @@ def test_assistant_reads_are_masked_everywhere(api_owner, api_asst):
     one = reads[0].json()
     assert set(one["results"]) == WEIGHTS
     assert not {"sheet_cost_per_kg", "scrap_per_kg", "density"} & one["inputs"].keys()
-    assert {"pieces", "side_a_in", "side_b_in", "thickness_mm", "sell_per_kg", "loss_share"} <= one["inputs"].keys()
+    assert {"pieces", "height_in", "width_in", "thickness_mm", "sell_per_kg", "loss_share"} <= one["inputs"].keys()
     assert reads[1].json()["items"][0]["results"].keys() == WEIGHTS
 
 
@@ -200,9 +201,9 @@ def test_order_draft_contents_identical_for_both_roles(api_owner, api_asst):
     assert owner_draft.status_code == 200
     d = owner_draft.json()
     assert d.keys() == {"customer_name", "width_in", "height_in", "thickness_mm", "pieces", "price_per_kg",
-                        "estimate_id", "forecast_weight_kg"}
+                        "estimate_id", "forecast_weight_kg", "legacy_sizes"}
     assert (d["customer_name"], d["width_in"], d["height_in"], d["thickness_mm"], d["pieces"], d["price_per_kg"],
-            d["estimate_id"]) == ("Test Customer A", 9, 88, 3, 2, 200, eid)
+            d["estimate_id"], d["legacy_sizes"]) == ("Test Customer A", 88, 9, 3, 2, 200, eid, False)
     close(d["forecast_weight_kg"], V["expected"]["usable_weight_kg"])
     assert api_asst.get(f"/api/estimates/{eid}/order-draft").json() == d
 
@@ -216,3 +217,37 @@ def test_unknown_estimate_is_404(api_owner, api_asst):
     for client in (api_owner, api_asst):
         assert client.get("/api/estimates/999").status_code == 404
         assert client.get("/api/estimates/999/order-draft").status_code == 404
+
+
+# ---------------- Height / Width (D-23) ----------------
+def test_height_and_width_reach_the_order_exactly_and_the_weight_does_not_depend_on_which_is_which(api_owner):
+    body = {**FULL, "height_in": 72, "width_in": 48}
+    swapped = api_owner.post("/api/calc/estimate", json={**FULL, "height_in": 48, "width_in": 72}).json()
+    assert api_owner.post("/api/calc/estimate", json=body).json() == swapped            # symmetric: same money either way
+    eid = api_owner.post("/api/estimates", json=body).json()["id"]
+    stored = api_owner.get(f"/api/estimates/{eid}").json()["inputs"]
+    assert (stored["height_in"], stored["width_in"], stored["dim_v"]) == ("72", "48", "2") and "side_a_in" not in stored
+    d = api_owner.get(f"/api/estimates/{eid}/order-draft").json()
+    assert (d["height_in"], d["width_in"], d["legacy_sizes"]) == (72, 48, False)       # converted order shows what the estimate showed
+    made = api_owner.post("/api/jobs", json={**JOB, "height_in": d["height_in"], "width_in": d["width_in"],
+                                             "estimate_id": eid, "sheet_cost_per_kg": 86, "scrap_per_kg": 33})
+    assert made.status_code == 201, made.text
+    assert (made.json()["height_in"], made.json()["width_in"]) == (72, 48)
+
+
+def test_the_old_side_a_side_b_names_are_refused(api_owner):
+    old = {k: v for k, v in FULL.items() if k not in ("height_in", "width_in")} | {"side_a_in": 9, "side_b_in": 88}
+    assert api_owner.post("/api/calc/estimate", json=old).status_code == 422
+
+
+def test_an_estimate_saved_before_the_change_keeps_its_old_mapping_and_is_flagged(api_owner):
+    from sqlalchemy import text
+    eid = api_owner.post("/api/estimates", json={**FULL, "height_in": 1, "width_in": 1}).json()["id"]
+    legacy = {k: v for k, v in api_owner.get(f"/api/estimates/{eid}").json()["inputs"].items()
+              if k not in ("height_in", "width_in", "dim_v")} | {"side_a_in": "48", "side_b_in": "72"}
+    with api_owner.app.state.engine.begin() as c:                     # what a schema-3 era estimate looks like
+        c.execute(text("UPDATE estimates SET inputs = :i WHERE id = :id"), {"i": json.dumps(legacy), "id": eid})
+    shown = api_owner.get(f"/api/estimates/{eid}").json()["inputs"]
+    assert shown["side_a_in"] == "48" and "height_in" not in shown      # never rewritten
+    d = api_owner.get(f"/api/estimates/{eid}/order-draft").json()
+    assert (d["width_in"], d["height_in"], d["legacy_sizes"]) == (48, 72, True)         # A was the order width, as it always was
