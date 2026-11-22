@@ -23,6 +23,16 @@ class Meta(Base):
     value: Mapped[str] = mapped_column(Text)
 
 
+class SchemaMigration(Base):
+    """One row per schema version this database has reached (written by rinaaz.migrations; `pre_backup` names the
+    verified backup taken before the step)."""
+    __tablename__ = "schema_migrations"
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    applied_at: Mapped[str] = mapped_column(String(32))
+    pre_backup: Mapped[str | None] = mapped_column(String(200))
+
+
 class IdempotencyKey(Base):
     """A finished money-creating POST, keyed by the client's Idempotency-Key, so a retry after a lost reply replays
     the stored (role-masked) response instead of writing again. Expires after 24 h (purged on the next keyed write)."""

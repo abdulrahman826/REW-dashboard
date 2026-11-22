@@ -2,6 +2,7 @@
 
 A backup is a self-contained SQLite file made with the online backup API (safe while the app is writing) plus a JSON
 manifest. Restore only ever runs offline: it refuses while another process holds the database."""
+import contextlib
 import hashlib
 import json
 import logging
@@ -9,11 +10,12 @@ import os
 import re
 import shutil
 import sqlite3
-from dataclasses import asdict, dataclass, replace
+import tempfile
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from rinaaz import db
+from rinaaz import db, migrations
 
 log = logging.getLogger("rinaaz.backup")
 
@@ -95,11 +97,32 @@ def _day(name: str) -> date:
     return date(int(stamp[:4]), int(stamp[4:6]), int(stamp[6:8]))
 
 
-def _write_manifest(final: Path, info: BackupInfo) -> None:
-    data = {k: v for k, v in info.as_dict().items() if k != "name"}
+def _write_manifest(final: Path, info: BackupInfo, extras: dict | None = None) -> None:
+    data = {k: v for k, v in info.as_dict().items() if k != "name"} | (extras or {})
     tmp = final.parent / f".{final.name}.json.tmp"
     tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
     os.replace(tmp, manifest_path(final))
+
+
+def _manifest_extras(path: Path) -> dict:
+    """`table_counts` and `totals` as recorded when the backup was made (absent in backups of older programs)."""
+    try:
+        d = json.loads(manifest_path(path).read_text(encoding="utf-8"))
+        return {k: d[k] for k in ("table_counts", "totals") if isinstance(d.get(k), dict)}
+    except (OSError, ValueError):
+        return {}
+
+
+def _fingerprint(path: Path) -> dict:
+    """Row counts of every table and the legacy report totals, read from the file; {} if they cannot be computed."""
+    try:
+        con = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True, timeout=5)
+        try:
+            return {"table_counts": migrations.table_counts(con), "totals": migrations.legacy_totals(con)}
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return {}
 
 
 def _read_manifest(path: Path) -> BackupInfo | None:
@@ -128,9 +151,10 @@ def _reserve(folder: Path, stem: str, now: datetime) -> Path:
             n += 1
 
 
-def _copy_database(db_path: Path, dest: Path) -> None:
+def _copy_database(db_path: Path, dest: Path, readonly: bool = False) -> None:
     """Consistent copy through SQLite's backup API, converted to a rollback-journal file with no -wal/-shm."""
-    src = sqlite3.connect(db_path, timeout=30)
+    src = (sqlite3.connect(f"{Path(db_path).resolve().as_uri()}?mode=ro", uri=True, timeout=30) if readonly
+           else sqlite3.connect(db_path, timeout=30))
     try:
         dst = sqlite3.connect(dest)
         try:
@@ -158,8 +182,9 @@ def _snapshot(db_path: Path, folder: Path, stem: str, now: datetime | None) -> B
         version = _check(tmp)
         info = BackupInfo(name=final.name, created_at=now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                           size_bytes=tmp.stat().st_size, sha256=_sha(tmp), schema_version=version, verified=True)
+        extras = _fingerprint(tmp)
         os.replace(tmp, final)
-        _write_manifest(final, info)
+        _write_manifest(final, info, extras)
         return info
     except Exception as e:
         for leftover in (tmp, final, final and manifest_path(final), final and final.parent / f".{final.name}.json.tmp"):
@@ -315,46 +340,225 @@ def _save_current(db_path: Path, backup_dir: Path, now: datetime | None) -> Path
         raise BackupError(f"could not save a copy of the current database, nothing was changed: {e}") from None
 
 
-def restore_backup(backup_path, db_path, backup_dir, now: datetime | None = None) -> Path | None:
-    """Replace `db_path` with a verified backup. Offline only. Returns the pre-restore copy (None if there was no
-    database). The original is untouched unless every step before the final atomic rename has succeeded."""
+@dataclass
+class StagedResult:
+    """What a staged restore / upgrade / dry run did (spec F.1a)."""
+    source_version: int = 0
+    applied: list = field(default_factory=list)          # migration steps run on the staged copy
+    counts_before: dict = field(default_factory=dict)
+    counts_after: dict = field(default_factory=dict)
+    totals: dict = field(default_factory=dict)           # legacy report totals (identical before and after)
+    pre: Path | None = None                              # verified copy of the database that was replaced
+    kept: Path | None = None                             # folder holding the replaced files (never deleted)
+    dry_run: bool = False
+
+
+def _step(hook, n: int) -> None:
+    if hook:
+        hook(n)
+
+
+def _stage(source: Path, info: BackupInfo, staging: Path, res: StagedResult, hook, pre_backup) -> Path:
+    """Steps 2-5: restore to a temporary database, verify it, migrate it, and prove nothing was lost."""
+    staged = staging / "rinaaz.db"
+    _step(hook, 2)
+    try:
+        _copy_into(source, staged)
+        if _sha(staged) != info.sha256:
+            raise BackupError("the copy does not match the backup")
+    except OSError as e:
+        raise BackupError(f"restore failed, the database was not changed: {e}") from None
+    _step(hook, 3)
+    if _check(staged) != info.schema_version:
+        raise BackupError("the copy has the wrong schema version")
+    con = sqlite3.connect(staged)
+    try:
+        if con.execute("PRAGMA foreign_key_check").fetchall():
+            raise BackupError("the copy fails the foreign key check")
+        res.counts_before, res.totals = migrations.table_counts(con), migrations.legacy_totals(con)
+        recorded = _manifest_extras(source)
+        if recorded and recorded != {"table_counts": res.counts_before, "totals": res.totals}:
+            raise BackupError("the backup does not match the row counts and totals recorded in its manifest")
+        _step(hook, 4)
+        try:
+            res.applied = migrations.run_steps(con, pre_backup=pre_backup)
+        except migrations.MigrationError as e:
+            raise BackupError(str(e)) from None
+        _step(hook, 5)
+        res.counts_after = migrations.table_counts(con)
+        lost = {t: (n, res.counts_after.get(t)) for t, n in res.counts_before.items() if res.counts_after.get(t) != n}
+        if lost:
+            raise BackupError(f"row counts changed during migration (table: before, after): {lost}")
+        if migrations.legacy_totals(con) != res.totals:
+            raise BackupError("the legacy report totals changed during migration")
+        from rinaaz.models import Base
+        missing = set(Base.metadata.tables) - set(res.counts_after)
+        if missing:
+            raise BackupError(f"the migrated copy lacks tables: {sorted(missing)}")
+    finally:
+        con.close()
+    if _check(staged) != db.SCHEMA_VERSION:
+        raise BackupError("the migrated copy has the wrong schema version")
+    return staged
+
+
+def _checkpoint(db_path: Path) -> None:
+    """Fold the live write-ahead log into the main file and confirm it is empty (spec F.1a step 6)."""
+    try:
+        con = sqlite3.connect(db_path, timeout=1, isolation_level=None)
+        try:
+            busy = con.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+        finally:
+            con.close()
+    except sqlite3.OperationalError as e:
+        if "locked" in str(e) or "busy" in str(e):
+            raise RestoreRefused("the database is in use; stop the application first") from None
+        return                      # unreadable: the raw copy already made is all there is
+    except sqlite3.DatabaseError:
+        return
+    if busy:
+        raise RestoreRefused("the database is in use; stop the application first")
+    wal = Path(f"{db_path}-wal")
+    if wal.exists() and wal.stat().st_size:
+        raise BackupError("the write-ahead log is not empty after the checkpoint; nothing was changed")
+
+
+def _reserve_dir(folder: Path, stem: str, now: datetime) -> Path:
+    base = f"{stem}-{now:%Y%m%d-%H%M%S}"
+    n = 0
+    while True:
+        path = folder / (base if n == 0 else f"{base}-{n}")
+        try:
+            path.mkdir()
+            return path
+        except FileExistsError:
+            n += 1
+
+
+def _place(staged: Path, db_path: Path, now: datetime) -> Path | None:
+    """Step 7: move the live database, -wal and -shm as a unit into a kept `replaced-<time>` folder, then rename the
+    staged file into place (same volume, so atomic). Any failure puts everything back."""
+    members = [p for p in (db_path, Path(f"{db_path}-wal"), Path(f"{db_path}-shm")) if p.exists()]
+    kept, moved = None, []
+    try:
+        if members:
+            kept = _reserve_dir(db_path.parent, "replaced", now)
+            for p in members:
+                os.replace(p, kept / p.name)
+                moved.append(p)
+        os.replace(staged, db_path)
+    except BaseException:
+        for p in reversed(moved):
+            os.rename(kept / p.name, p)
+        if kept:
+            with contextlib.suppress(OSError):
+                kept.rmdir()
+        raise
+    return kept
+
+
+def _rollback(kept: Path | None, db_path: Path) -> None:
+    """Undo step 7 after the placed file failed its checks: the replaced files go back exactly as they were."""
+    for suffix in ("", "-wal", "-shm"):
+        Path(f"{db_path}{suffix}").unlink(missing_ok=True)
+    if kept:
+        for p in kept.iterdir():
+            os.rename(p, db_path.parent / p.name)
+        with contextlib.suppress(OSError):
+            kept.rmdir()
+
+
+def staged_replace(backup_path, db_path, backup_dir, now: datetime | None = None, *, hook=None,
+                   keep_staging: bool = False, pre_backup: str | None = None) -> StagedResult:
+    """Replace `db_path` with a verified backup, migrating it first if it is older (spec F.1a). Offline only.
+
+    The live file is never restored over and migrated afterwards: the backup is copied to a staging folder beside the
+    database, migrated and checked there, the live database is preserved, and only then swapped in. Every failure
+    before step 7 leaves the live database untouched; a failure after it is rolled back. `hook(n)` is called as step n
+    starts (failure injection in tests)."""
     backup_path, db_path, backup_dir = Path(backup_path), Path(db_path), Path(backup_dir)
+    now = now or datetime.now()
+    res = StagedResult()
+    _step(hook, 1)
     try:
         info = verify_backup(backup_path)
     except BackupError as e:
         raise RestoreRefused(f"backup failed verification: {e}") from None
-    if info.schema_version != db.SCHEMA_VERSION:
+    res.source_version = info.schema_version
+    if not migrations.can_migrate(info.schema_version):
         raise RestoreRefused(f"backup has schema version {info.schema_version} but this program needs "
-                             f"{db.SCHEMA_VERSION}; use a backup made by a matching version")
-    pre = None
+                             f"{db.SCHEMA_VERSION} and cannot upgrade from it; use a backup made by a matching version")
     if db_path.exists():
         _require_exclusive(db_path)
-        pre = _save_current(db_path, backup_dir, now)
-    tmp = db_path.parent / f"{db_path.name}.restore-tmp"
+    staging = db_path.parent / f".staging-{now:%Y%m%d-%H%M%S}"
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True, exist_ok=True)
+    failed = True
     try:
-        _copy_into(backup_path, tmp)
-        if _sha(tmp) != info.sha256:
-            raise BackupError("the copy does not match the backup")
-        if _check(tmp) != db.SCHEMA_VERSION:
-            raise BackupError("the copy has the wrong schema version")
-        _remove_wal_files(db_path)          # a stale WAL replayed onto a different database would corrupt it
-        os.replace(tmp, db_path)
-    except PermissionError:
-        raise RestoreRefused("the database file is in use; stop the application first") from None
-    except BackupError:
-        raise
-    except OSError as e:
-        raise BackupError(f"restore failed, the database was not changed: {e}") from None
+        staged = _stage(backup_path, info, staging, res, hook, pre_backup)
+        _step(hook, 6)
+        if db_path.exists():
+            _require_exclusive(db_path)
+            res.pre = _save_current(db_path, backup_dir, now)
+            if manifest_path(res.pre).exists():             # a healthy database: fold its WAL into the main file
+                _checkpoint(db_path)
+        staged_sha = _sha(staged)
+        _step(hook, 7)
+        try:
+            res.kept = _place(staged, db_path, now)
+        except PermissionError:
+            raise RestoreRefused("the database file is in use; stop the application first") from None
+        except OSError as e:
+            raise BackupError(f"restore failed, the database was not changed: {e}") from None
+        try:
+            _step(hook, 8)
+            _remove_wal_files(db_path)
+            if _sha(db_path) != staged_sha or _check(db_path) != db.SCHEMA_VERSION:
+                raise BackupError("verification failed")
+        except Exception as e:
+            _rollback(res.kept, db_path)
+            where = f"; the previous database is saved as {res.pre}" if res.pre else ""
+            raise BackupError(f"the restored database failed verification ({e}); the previous database was put "
+                              f"back{where}") from None
+        failed = False
+        return res
     finally:
-        tmp.unlink(missing_ok=True)
-    _remove_wal_files(db_path)
+        if not (failed and keep_staging):
+            shutil.rmtree(staging, ignore_errors=True)
+
+
+def restore_backup(backup_path, db_path, backup_dir, now: datetime | None = None) -> Path | None:
+    """Replace `db_path` with a verified backup (staged, see `staged_replace`). Returns the pre-restore copy of the
+    database that was replaced (None if there was none)."""
+    return staged_replace(backup_path, db_path, backup_dir, now).pre
+
+
+def dry_run(db_path, *, hook=None) -> StagedResult:
+    """Steps 2-5 on a disposable copy of the live database: what an upgrade would do. The live file is opened
+    read-only and the copy is deleted afterwards."""
+    db_path = Path(db_path)
+    if not db_path.is_file():
+        raise BackupError(f"database not found: {db_path}")
+    tmp = Path(tempfile.mkdtemp(prefix="rinaaz-dryrun-"))
+    res = StagedResult(dry_run=True)
     try:
-        if _sha(db_path) != info.sha256 or _check(db_path) != db.SCHEMA_VERSION:
-            raise BackupError("verification failed")
-    except BackupError as e:
-        where = f"; the previous database is saved as {pre}" if pre else ""
-        raise BackupError(f"the restored database failed verification ({e}){where}") from None
-    return pre
+        source = tmp / "source.db"
+        try:
+            _copy_database(db_path, source, readonly=True)
+            version = _check(source)
+        except sqlite3.Error as e:
+            raise BackupError(f"cannot read the database: {e}") from None
+        if not migrations.can_migrate(version):
+            raise RestoreRefused(f"the database has schema version {version} and this program ({db.SCHEMA_VERSION}) "
+                                 "cannot upgrade from it")
+        res.source_version = version
+        info = BackupInfo(name="source.db", created_at="", size_bytes=source.stat().st_size, sha256=_sha(source),
+                          schema_version=version, verified=True)
+        (tmp / "stage").mkdir()
+        _stage(source, info, tmp / "stage", res, hook, None)
+        return res
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _remove_wal_files(db_path: Path) -> None:

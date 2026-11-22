@@ -1,6 +1,7 @@
 """python -m rinaaz.cli create-user NAME owner|assistant [--password-stdin]   (prompts for a password otherwise)
 python -m rinaaz.cli init-db | serve | doctor | health-url
 python -m rinaaz.cli backup | list-backups | verify-backup NAME | restore NAME --yes | prune
+python -m rinaaz.cli migrate --dry-run | migrate --yes     (OFFLINE upgrade of an older database, staged)
 Settings come from the environment (RINAAZ_DB, RINAAZ_SECRET, RINAAZ_BACKUP_DIR ...); if RINAAZ_ENV_FILE names a
 KEY=VALUE file it is loaded first, without overriding variables that are already set.
 Exit codes: 0 ok, 1 failure (one-line reason on stderr), 2 usage error or refusal."""
@@ -16,7 +17,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from rinaaz import backup, envfile, logging_setup, users
+from rinaaz import backup, envfile, logging_setup, migrations, users
 from rinaaz.config import ConfigError, load_config, sqlite_path
 from rinaaz.db import init_db, make_engine, make_session_factory
 from rinaaz.services import Conflict
@@ -201,8 +202,12 @@ def _backup_command(args) -> int:
                 print(f"would restore {args.name} over {db_path}; the current database is first saved as "
                       f"pre-restore-*.db in {folder}; stop the application first, then add --yes to proceed")
                 return 2
-            pre = backup.restore_backup(folder / args.name, db_path, folder)
-            print(f"restored {args.name} over {db_path}; previous database saved as {pre or '(there was none)'}")
+            res = backup.staged_replace(folder / args.name, db_path, folder)
+            upgraded = f" (upgraded from schema {res.source_version}: {', '.join(res.applied)})" if res.applied else ""
+            print(f"restored {args.name} over {db_path}{upgraded}; "
+                  f"previous database saved as {res.pre or '(there was none)'}")
+        elif args.cmd == "migrate":
+            return _migrate(cfg, db_path, folder, args)
         elif args.cmd == "prune":
             removed = backup.prune(folder)
             print(f"pruned {len(removed)} backups" if removed else "nothing to prune")
@@ -210,6 +215,46 @@ def _backup_command(args) -> int:
         return _fail(2, f"refused: {e}")
     except (backup.BackupError, OSError) as e:
         return _fail(1, e)
+    return 0
+
+
+def _migrate(cfg, db_path, folder, args) -> int:
+    """Upgrade an older database in a staged copy (spec F.1a); the live file is replaced only after every check passes."""
+    from rinaaz.db import SCHEMA_VERSION
+    try:
+        con = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            version = migrations.stored_version(con)
+        finally:
+            con.close()
+    except (sqlite3.Error, OSError) as e:
+        return _fail(1, f"cannot read the database {db_path}: {e}")
+    if version == SCHEMA_VERSION:
+        print(f"the database is already at schema version {version}; nothing to do")
+        return 0
+    if version is None or not migrations.can_migrate(version):
+        return _fail(2, f"refused: the database has schema version {version or 'missing'} and this program "
+                        f"({SCHEMA_VERSION}) cannot upgrade from it; restore a matching backup instead")
+    steps = ", ".join(f"{s.from_version}->{s.to_version} {s.name}" for s in migrations.pending(version))
+    if args.dry_run:
+        res = backup.dry_run(db_path)
+        print(f"dry run: schema {res.source_version} -> {SCHEMA_VERSION}: {', '.join(res.applied)}")
+        for table in sorted(res.counts_after):
+            print(f"  {table}: {res.counts_before.get(table, '(new)')} -> {res.counts_after[table]} rows")
+        print("  totals unchanged: " + ", ".join(f"{k}={v}" for k, v in res.totals.items()))
+        print("the live database was not changed")
+        return 0
+    if not args.yes:
+        print(f"would upgrade {db_path} from schema {version} to {SCHEMA_VERSION} ({steps}); a verified backup is taken "
+              "first and the live file is only replaced after the staged copy passes every check; stop the "
+              "application first, run with --dry-run to preview, then add --yes to proceed")
+        return 2
+    info = backup.create_backup(db_path, folder, cfg.backup_copy_dir)
+    backup.verify_backup(folder / info.name)
+    print(f"pre-migration backup {info.name}")
+    res = backup.staged_replace(folder / info.name, db_path, folder, pre_backup=info.name)
+    print(f"upgraded {db_path} from schema {res.source_version} to {SCHEMA_VERSION} ({', '.join(res.applied)}); "
+          f"previous database saved as {res.pre}; the replaced files are kept in {res.kept}")
     return 0
 
 
@@ -239,6 +284,9 @@ def main(argv=None) -> int:
     sub.add_parser("list-backups")
     sub.add_parser("prune", help="delete old backups (keeps 30 daily + 12 monthly)")
     sub.add_parser("verify-backup").add_argument("name")
+    m = sub.add_parser("migrate", help="OFFLINE: upgrade an older database in a staged copy")
+    m.add_argument("--dry-run", action="store_true", help="migrate a disposable copy and report; changes nothing")
+    m.add_argument("--yes", action="store_true", help="really do it")
     r = sub.add_parser("restore", help="OFFLINE: stop the application first")
     r.add_argument("name")
     r.add_argument("--yes", action="store_true", help="really do it")

@@ -1,5 +1,5 @@
 # Update the installed program from this repository checkout: backup, keep the old program as app.previous\,
-# build, stop, deploy, start, verify. If the new version does not come up healthy, the old program is put back.
+# build, stop, deploy, upgrade the database if needed (staged, `migrate --yes`), start, verify. If the new version does not come up healthy, the old program is put back.
 # -SkipBuild reuses the existing web pages (frontend\dist) instead of rebuilding.
 param([string]$HomeDir, [int]$Port, [switch]$SkipBuild, [switch]$TestForceFailure)
 $ErrorActionPreference = 'Stop'
@@ -36,11 +36,19 @@ try {
     if ($LASTEXITCODE -ne 0) { Write-Step FAIL 'could not stop the server; nothing was changed.'; exit 1 }
 
     $ok = $false
+    $preMigration = ''
     & "$PSScriptRoot\deploy.ps1" @a
     if ($LASTEXITCODE -eq 0) {
-        & "$PSScriptRoot\start.ps1" @startArgs
-        $ok = ($LASTEXITCODE -eq 0) -and [bool](Wait-Health "http://127.0.0.1:$p/api/health" 15) -and -not $TestForceFailure
-        if ($TestForceFailure) { Write-Step WARN 'test hook: pretending the new version is unhealthy' }
+        # The new program refuses an older database. The upgrade runs on a staged copy and replaces the live file only
+        # after every check passed; if it fails the live database is untouched and the old program is put back below.
+        $m = Invoke-RinaazCli $L @('migrate', '--yes')
+        $m.Out -split "`n" | ForEach-Object { Write-Step info $_ }
+        if ($m.Code -eq 0) {
+            if ($m.Out -match 'pre-migration backup (\S+)') { $preMigration = $Matches[1] }
+            & "$PSScriptRoot\start.ps1" @startArgs
+            $ok = ($LASTEXITCODE -eq 0) -and [bool](Wait-Health "http://127.0.0.1:$p/api/health" 15) -and -not $TestForceFailure
+            if ($TestForceFailure) { Write-Step WARN 'test hook: pretending the new version is unhealthy' }
+        } else { Write-Step FAIL 'the database upgrade did not happen (the live database is untouched).' }
     }
     if ($ok) {
         $newVer = (Get-Content -LiteralPath (Join-Path $L.app 'VERSION') -TotalCount 1)
@@ -51,6 +59,12 @@ try {
     Write-Step WARN 'the new version did not come up healthy: putting the previous program back'
     & "$PSScriptRoot\stop.ps1" @a | Out-Null
     Copy-Tree $prev $L.app
+    if ($preMigration) {
+        # the database was upgraded, and the previous program only reads the old schema: put the verified pre-upgrade copy back
+        $r = Invoke-RinaazCli $L @('restore', $preMigration, '--yes')
+        if ($r.Code -eq 0) { Write-Step ok "database restored to its state before the upgrade ($preMigration)" }
+        else { Write-Step FAIL "could not put the pre-upgrade database back: $($r.Out). Run restore.ps1 -Name $preMigration" }
+    }
     & "$PSScriptRoot\start.ps1" @startArgs
     if ($LASTEXITCODE -eq 0 -and (Wait-Health "http://127.0.0.1:$p/api/health" 15)) {
         Write-Step FAIL "update failed; version $oldVer is running again. Your data is unchanged except what the program wrote itself. Send the output of diagnose.ps1 to your maintainer."

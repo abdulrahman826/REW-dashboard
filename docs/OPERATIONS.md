@@ -128,11 +128,29 @@ Restoring replaces the whole database with an older copy: everything entered aft
    powershell -NoProfile -ExecutionPolicy Bypass -File ops\windows\restore.ps1 -Name rinaaz-20261021-220000.db
    ```
 
-   The script verifies the backup first (a damaged or wrong-version backup is refused and nothing changes), then asks you to type `RESTORE` (`-Yes` skips the question), stops the server, saves the current database as `pre-restore-<time>.db` in the backups folder, restores, and starts the server again.
+   The script verifies the backup first (a damaged, newer-than-the-program or unsupported-version backup is refused and nothing changes), then asks you to type `RESTORE` (`-Yes` skips the question), stops the server and restores in **stages** (below), then starts the server again. A backup made by an **older** program version (for example schema 3) is accepted: it is upgraded on a temporary copy, never in place.
 4. Verify: the script ends with `server is running again on the restored data`; open the app, log in, check the newest order, the dues and the dashboard. `status.ps1` should be healthy.
 5. If it was the wrong backup or you want the discarded data: run `restore.ps1 -Name pre-restore-<time>.db` the same way (the file name was printed at the end of step 3, and is listed by `list-backups`).
 
 If the restore fails, the old database is untouched and the script starts the server on it again. If the server does not come up afterwards, run `diagnose.ps1` (section 13) and keep the pre-restore file.
+
+### Staged restore and upgrade (what happens inside, in order)
+
+The live database is **never restored over and migrated afterwards**. The same nine steps serve `restore` and `migrate --yes`:
+
+1. Verify the source backup (manifest, SHA-256, integrity check, schema version known and not newer than the program). The application must be stopped (an exclusive-lock probe refuses otherwise).
+2. Copy it to a temporary database in a `.staging-<time>` folder beside the live file (same drive, so the final rename is atomic).
+3. Verify the copy (integrity, foreign keys, schema version).
+4. Run the ordered migration steps on the copy, each in one transaction.
+5. Validate: every existing table has the same row count, and the legacy totals (billed, collected, outstanding, credit, margin, scrap sold, audit rows) are identical; a backup made by this program version must also match the counts and totals recorded in its manifest. Any difference stops everything.
+6. Preserve the current live database as a verified `pre-restore-<time>.db` (made through SQLite's backup API, so changes still in the write-ahead log are included), then fold the write-ahead log into the main file.
+7. Move the live `rinaaz.db`, `-wal` and `-shm` together into a kept `replaced-<time>` folder beside the database (never deleted automatically), then rename the staged file into place. No old `-wal`/`-shm` is ever left next to the new file.
+8. Confirm the placed file (hash equals the staged file, integrity check, schema version). If this fails, the replaced files are moved back automatically.
+9. Rollback is always available: `restore.ps1 -Name <pre-restore-file>` (the same procedure) or moving the files in `replaced-<time>` back by hand. Data entered after the replacement is lost on rollback unless exported first.
+
+Steps 1-5 never touch the live file. Not yet covered: the payment-history reconstruction check of the specification (C.4) belongs to the phase that creates payment adjustments.
+
+`replaced-<time>` folders and `pre-restore-*` files take disk space; delete old ones yourself once the new database has proved itself.
 
 ## 8. Using it from other devices in the shop (LAN)
 
@@ -169,9 +187,9 @@ git pull
 powershell -NoProfile -ExecutionPolicy Bypass -File ops\windows\update.ps1
 ```
 
-`update.ps1`: (1) takes a safety backup (aborts if that fails), (2) keeps the running program as `app.previous\`, (3) builds the new web pages while the old server still runs (a failed build changes nothing), (4) stops the server, (5) copies the new backend and installs packages, (6) starts it and checks health. `-SkipBuild` reuses the existing `frontend\dist`.
+`update.ps1`: (1) takes a safety backup (aborts if that fails), (2) keeps the running program as `app.previous\`, (3) builds the new web pages while the old server still runs (a failed build changes nothing), (4) stops the server, (5) copies the new backend and installs packages, (6) upgrades the database if the new program needs a newer schema (`migrate --yes`: its own verified backup first, then the staged procedure above), (7) starts it and checks health. `-SkipBuild` reuses the existing `frontend\dist`.
 
-**Roll-back is automatic**: if the new version does not come up healthy, `app\` is replaced by `app.previous\`, the server is started again, and the script reports failure with the version that is running. Python packages are not rolled back (they are pinned in `requirements.txt`). If even the old version fails, restore the safety backup (the newest file in `backups`) as in section 7. To go back to an older release deliberately: `git checkout <older commit>` then run `update.ps1`. A schema change makes the app refuse to start on a mismatching database (see the troubleshooting table); upgrades always take a backup first. Going from schema 2 to 3 (the idempotency table) happens automatically at the first start and only adds a table; a backup made before it (schema 2) can no longer be restored by the new program, so make a fresh backup right after updating.
+**Roll-back is automatic**: if the new version does not come up healthy, `app\` is replaced by `app.previous\`, the server is started again, and the script reports failure with the version that is running. Python packages are not rolled back (they are pinned in `requirements.txt`). If even the old version fails, restore the safety backup (the newest file in `backups`) as in section 7. To go back to an older release deliberately: `git checkout <older commit>` then run `update.ps1`. A schema change makes the app refuse to start on an older database (see the troubleshooting table) until `migrate --yes` has upgraded it; `update.ps1` does that for you and always takes a backup first. If the upgrade succeeds but the new program then fails to start, the roll-back also puts the pre-upgrade database back (the old program only reads the old schema). Schema 4 adds the `schema_migrations` table and changes no data; backups made at schema 2 or 3 are still restorable by the new program (they are upgraded on a temporary copy).
 
 ## 10. Uninstalling
 
@@ -189,7 +207,7 @@ cd "$h\app\backend"
 & "$h\venv\Scripts\python.exe" -m rinaaz.cli list-backups
 ```
 
-Other commands: `init-db`, `health-url`, `backup`, `verify-backup <name>`, `prune`, `restore <name> --yes` (offline), `create-user <name> owner|assistant [--password-stdin]` (asks for the password if `--password-stdin` is not given).
+Other commands: `init-db`, `health-url`, `backup`, `verify-backup <name>`, `prune`, `restore <name> --yes` (offline), `migrate --dry-run` (migrates a disposable copy and prints row counts and totals before and after; never changes the live file), `migrate --yes` (offline staged upgrade), `create-user <name> owner|assistant [--password-stdin]` (asks for the password if `--password-stdin` is not given).
 
 Settings come from `config\rinaaz.env` (`KEY=VALUE` lines). Do not edit casually; restart after changes:
 
@@ -238,7 +256,7 @@ First run `powershell -NoProfile -ExecutionPolicy Bypass -File ops\windows\statu
 | Blank page or "Frontend not built" | The web pages are missing or stale: run `build.ps1` then `restart.ps1` (or `update.ps1`). Hard-refresh the browser (Ctrl+F5). A "Frontend not built" page means `app\frontend\dist\index.html` is missing. |
 | Backup failed | `logs\backup.log` has the reason. Common: disk full, backup folder not writable, second-copy folder (USB) missing (the main backup is still made). `cli doctor` checks the folder. Fix and run `backup.ps1` again. |
 | "database is locked" / restore says "database is in use" | Something else has the database open. For restore: run `stop.ps1` first and make sure no other program (a DB viewer, an old server, an antivirus scan) opens the file. Short-lived locks during a heavy save clear by themselves; retry. |
-| Server refuses to start: schema version mismatch | The database was written by a different program version. Do not delete it. Restore a backup with the matching schema (`list-backups` shows the schema number) or update/roll back the program to the matching version (section 9). The app deliberately does not migrate silently. |
+| Server refuses to start: schema version mismatch | The database was written by a different program version. Do not delete it. If the message says the database must be upgraded, stop the application and run `migrate --dry-run` then `migrate --yes` (or `update.ps1`). Otherwise restore a backup with a supported schema (`list-backups` shows the schema number) or update/roll back the program to the matching version (section 9). The app deliberately does not migrate silently at startup. |
 | Forgot owner password | Stop the server (`stop.ps1`). There is no "reset" command, so create a second owner: set `$h`, `$env:RINAAZ_ENV_FILE` and `cd` as in section 11, then `& "$h\venv\Scripts\python.exe" -m rinaaz.cli create-user ownerreset owner` (asks for a password). Run `start.ps1`, log in as `ownerreset`, go to Settings > Users, **Reset password** for your real owner account, log out, log in as the real owner, then **Deactivate** `ownerreset`. Everything is in the audit log. |
 | Scheduled task not running | `Get-ScheduledTask -TaskName 'RINAAZ Server' | Get-ScheduledTaskInfo` shows the last result. An at-log-on task only runs while that user is logged on. If you ran `stop.ps1`, the task intentionally does nothing until `start.ps1` (5.2). If the tasks were registered by an older version of these scripts (they pointed into the repository), run `task-install.ps1` and `backup-task-install.ps1` once to re-register them against `<home>\ops`. |
 | `install.ps1`/`build.ps1` fails | "Python 3.12 not found": install it with "Add to PATH". "Node.js 20 or newer is required": install the LTS version. `npm ci failed` / `pip install failed`: no internet or a proxy; retry. The messages from npm/pip are printed above the `[FAIL]` line. |

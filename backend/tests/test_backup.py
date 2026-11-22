@@ -75,7 +75,8 @@ def test_backup_equals_source_and_manifest_is_right(tmp_path):
     copy = tmp_path / "backups" / info.name
     assert dump(copy) == dump(db_path) and len(dump(copy)["jobs"]) == 1
     manifest = json.loads(copy.with_suffix(".json").read_text())
-    assert set(manifest) == {"created_at", "size_bytes", "sha256", "schema_version", "verified"}
+    assert set(manifest) == {"created_at", "size_bytes", "sha256", "schema_version", "verified", "table_counts", "totals"}
+    assert manifest["table_counts"]["jobs"] == 1 and manifest["totals"]["billed_paise"] != "0"      # spec F.1 item 6
     assert manifest["sha256"] == sha(copy) and manifest["size_bytes"] == copy.stat().st_size
     assert manifest["schema_version"] == SCHEMA_VERSION and manifest["verified"] is True
     assert manifest["created_at"] == NOW.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -458,9 +459,10 @@ def test_failure_while_writing_leaves_the_original_byte_identical(world, monkeyp
     with pytest.raises(backup.BackupError, match="disk full") as e:
         backup.restore_backup(world["path"], world["db"], world["bdir"])
     assert not isinstance(e.value, backup.RestoreRefused)            # the lock check passed; the write itself failed
-    assert len([p for p in world["bdir"].iterdir() if p.name.startswith("pre-restore") and p.suffix == ".db"]) == 1
+    assert [p for p in world["bdir"].iterdir() if p.name.startswith("pre-restore")] == []    # F.1a: preserved only after staging passed
     assert world["db"].read_bytes() == before and dump(world["db"]) == altered
     assert not Path(f"{world['db']}.restore-tmp").exists()
+    assert not [p for p in world["db"].parent.iterdir() if p.name.startswith((".staging", "replaced"))]
 
 
 def test_failure_at_the_final_rename_leaves_the_original_byte_identical(world, monkeypatch):
