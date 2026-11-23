@@ -35,6 +35,14 @@ JOB_FIELDS = ["order_no", "kind", "customer_id", "order_date", "width_in", "heig
               "weight_kg", "price_per_kg", "density", "sheet_cost_per_kg", "scrap_per_kg", "amount_paise",
               "payment_mode_id", "estimate_id", "notes", "sheet_weight_kg", "waste_kg", "sheet_cost", "scrap_value",
               "profit", "rates_source", "deleted_at", "delete_reason"]
+# Lifecycle facts (spec C.3): in the audit snapshots of orders that have a lifecycle only, so legacy audit rows keep their shape.
+LIFE_FIELDS = ["status", "confirmed_at", "confirmed_by", "started_at", "completed_at", "completed_by", "cancelled_at",
+               "cancelled_by", "cancel_reason", "est_amount_paise", "final_weight_kg", "final_price_per_kg",
+               "bill_adjustment_paise", "bill_note", "bill_finalized_at", "dim_v"]
+
+
+def fields_for(job) -> list[str]:
+    return JOB_FIELDS + LIFE_FIELDS if job.confirmed_at is not None or job.status in ("pending", "in_progress", "cancelled") else JOB_FIELDS
 
 
 def audit(s: Session, user: User | None, entity: str, entity_id: int, action: str, before=None, after=None) -> None:
@@ -96,9 +104,13 @@ def _cut_figures(v: dict) -> calc.OrderFigures:
 
 
 def _apply_figures(job: Job, f: calc.OrderFigures) -> None:
-    job.amount_paise = f.amount_rupees * 100
+    """The bill is the calculated amount plus the order's bill adjustment (whole rupees, set at completion)."""
+    adjustment = job.bill_adjustment_paise or 0
+    if f.amount_rupees * 100 + adjustment < 0:
+        raise ValueError("the bill adjustment cannot make the bill negative")
+    job.amount_paise = f.amount_rupees * 100 + adjustment
     job.sheet_weight_kg, job.waste_kg, job.sheet_cost = f.sheet_weight_kg, f.waste_kg, f.sheet_cost
-    job.scrap_value, job.profit = f.scrap_value, f.profit
+    job.scrap_value, job.profit = f.scrap_value, f.profit + Decimal(adjustment // 100)
 
 
 def check_mode(s: Session, mode_id: int | None) -> None:
@@ -137,7 +149,7 @@ def _insert_job(s: Session, user: User, job: Job, paid: bool) -> Job:
             # SQLAlchemy already expunged the pending object when the savepoint rolled back.
     else:
         raise RuntimeError("could not allocate an order number")
-    audit(s, user, "job", job.id, "create", after=snapshot(job, JOB_FIELDS))
+    audit(s, user, "job", job.id, "create", after=snapshot(job, fields_for(job)))
     if paid:
         add_payment(s, user, customer_id=job.customer_id, job_id=job.id, paid_on=job.order_date,
                     amount_rupees=job.amount_paise // 100, mode_id=job.payment_mode_id)
@@ -168,9 +180,15 @@ def create_job(s: Session, user: User, *, customer_name: str, order_date: date, 
                   sheet_cost_per_kg=sheet_rate, scrap_per_kg=scrap_rate)
     figures = _cut_figures(inputs)   # validate everything before anything is written
     _check_refs(s, payment_mode_id, estimate_id)
+    if estimate_id is not None:
+        from rinaaz import orders
+        existing = orders.live_order_of(s, estimate_id)
+        if existing is not None:
+            raise Conflict(f"this estimate is already order #{existing.order_no}")
     customer = get_or_create_customer(s, user, customer_name)
     job = Job(kind="cut", customer_id=customer.id, order_date=order_date, **inputs, rates_source=rates_source,
-              payment_mode_id=payment_mode_id, estimate_id=estimate_id, notes=notes, created_by=user.id)
+              payment_mode_id=payment_mode_id, estimate_id=estimate_id, notes=notes, created_by=user.id,
+              status="completed", completed_at=datetime.now(timezone.utc), completed_by=user.id, dim_v=DIM_V)
     _apply_figures(job, figures)
     return _insert_job(s, user, job, paid)
 
@@ -183,7 +201,8 @@ def create_extra_cutting(s: Session, user: User, *, customer_name: str, order_da
     _check_refs(s, payment_mode_id)
     customer = get_or_create_customer(s, user, customer_name)
     job = Job(kind="extra_cutting", customer_id=customer.id, order_date=order_date, amount_paise=amount_rupees * 100,
-              profit=Decimal(amount_rupees), payment_mode_id=payment_mode_id, notes=notes, created_by=user.id)
+              profit=Decimal(amount_rupees), payment_mode_id=payment_mode_id, notes=notes, created_by=user.id,
+              status="completed", completed_at=datetime.now(timezone.utc), completed_by=user.id, dim_v=DIM_V)
     return _insert_job(s, user, job, paid)
 
 
@@ -207,6 +226,11 @@ def get_job(s: Session, job_id: int) -> Job:
 def update_job(s: Session, user: User, job_id: int, **changes) -> Job:
     """Only fields named in `changes` are touched, so editing a customer or weight never re-dates the order."""
     job = get_job(s, job_id)
+    if job.status == "cancelled":
+        raise ValueError("a cancelled order cannot be edited")
+    if job.status in ("pending", "in_progress"):
+        from rinaaz import orders
+        return orders.update_open(s, user, job, changes)
     if job.kind != "cut":
         raise ValueError("only cut orders can be edited with update_job")
     unknown = set(changes) - EDITABLE
@@ -217,15 +241,21 @@ def update_job(s: Session, user: User, job_id: int, **changes) -> Job:
     figures = _cut_figures(candidate)   # raises before the job is touched
     if coerced.get("payment_mode_id") != job.payment_mode_id:   # an unchanged (possibly deactivated) mode is fine
         _check_refs(s, coerced.get("payment_mode_id"))
-    before = snapshot(job, JOB_FIELDS)
+    before = snapshot(job, fields_for(job))
     for k, v in coerced.items():
         setattr(job, k, v)
     if {"sheet_cost_per_kg", "scrap_per_kg"} & coerced.keys():
         job.rates_source = "entered"     # the owner has now seen/typed the real rates (D-6)
     _apply_figures(job, figures)
     job.updated_at = datetime.now(timezone.utc)
-    audit(s, user, "job", job.id, "update", before=before, after=snapshot(job, JOB_FIELDS))
+    audit(s, user, "job", job.id, "update", before=before, after=snapshot(job, fields_for(job)))
     trim_overpaid(s, user, job)
+    if job.status == "completed" and job.bill_finalized_at is not None:      # an order completed through the lifecycle
+        job.final_weight_kg, job.final_price_per_kg = job.weight_kg, job.price_per_kg
+        if job.amount_paise != before["amount_paise"]:
+            from rinaaz import orders
+            orders.event(s, user, job, "bill_changed", details={"before_amount_paise": before["amount_paise"],
+                                                                "after_amount_paise": job.amount_paise})
     return job
 
 
@@ -246,7 +276,7 @@ def update_extra_cutting(s: Session, user: User, job_id: int, *, order_date: dat
             raise ValueError("amount must be greater than 0")
     if payment_mode_id not in (UNSET, None) and payment_mode_id != job.payment_mode_id:   # an unchanged old mode is fine
         check_mode(s, payment_mode_id)
-    before = snapshot(job, JOB_FIELDS)
+    before = snapshot(job, fields_for(job))
     if order_date is not None:
         job.order_date = order_date
     for k, v in (("payment_mode_id", payment_mode_id), ("notes", notes)):
@@ -255,7 +285,7 @@ def update_extra_cutting(s: Session, user: User, job_id: int, *, order_date: dat
     if amount_rupees is not None:
         job.amount_paise, job.profit = amount_rupees * 100, Decimal(amount_rupees)
     job.updated_at = datetime.now(timezone.utc)
-    audit(s, user, "job", job.id, "update", before=before, after=snapshot(job, JOB_FIELDS))
+    audit(s, user, "job", job.id, "update", before=before, after=snapshot(job, fields_for(job)))
     trim_overpaid(s, user, job)
     return job
 
@@ -265,17 +295,18 @@ JOB_SORTS = {"order_date": Job.order_date, "order_no": Job.order_no, "amount": J
 
 def list_jobs(s: Session, *, q: str | None = None, status: str | None = None, start: date | None = None,
               end: date | None = None, customer_id: int | None = None, kind: str | None = None,
-              rates_source: str | None = None, sort: str = "order_date", order: str = "desc", limit: int | None = 50,
-              offset: int = 0) -> tuple[list[tuple[Job, str, int]], int]:
+              rates_source: str | None = None, lifecycle: str | None = None, sort: str = "order_date",
+              order: str = "desc", limit: int | None = 50, offset: int = 0) -> tuple[list[tuple[Job, str, int]], int]:
     """Live orders -> ([(job, customer_name, paid_paise)], total). Everything is SQL: one grouped payments subquery
     decides PAID/DUE, so `total` is right with any filter. `q` = customer name contains OR order number equals digits.
     Ties break on id, in the sort direction, so pages never overlap or skip. limit=None returns every match (exports)."""
     if sort not in JOB_SORTS or order not in ("asc", "desc"):
         raise ValueError("sort must be order_date, order_no or amount; order asc or desc")
     status = status.upper() if status else None
-    if status not in (None, "PAID", "DUE") or kind not in (None, "cut", "extra_cutting") \
-            or rates_source not in (None, "entered", "default"):
-        raise ValueError("invalid status, kind or rates_source")
+    if status not in (None, "PAID", "DUE", "OPEN") or kind not in (None, "cut", "extra_cutting") \
+            or rates_source not in (None, "entered", "default") \
+            or lifecycle not in (None, "legacy", "pending", "in_progress", "completed", "cancelled"):
+        raise ValueError("invalid status, kind, rates_source or lifecycle")
     paid = (select(Payment.job_id.label("job_id"), func.sum(Payment.amount_paise).label("paid"))
             .where(LIVE, Payment.job_id.is_not(None)).group_by(Payment.job_id).subquery())
     paid_col = func.coalesce(paid.c.paid, 0)
@@ -286,8 +317,13 @@ def list_jobs(s: Session, *, q: str | None = None, status: str | None = None, st
         like = Customer.name_key.contains(customer_key(q), autoescape=True)
         is_number = digits.isascii() and digits.isdigit() and len(digits) <= 15     # keeps the bind inside SQLite's int
         where.append(or_(like, Job.order_no == int(digits)) if is_number else like)
-    if status:
+    if status == "OPEN":                     # no bill yet (pending, in progress) or cancelled
+        where.append(Job.status.not_in(BILLED))
+    elif status:                             # PAID / DUE are about billed orders only
+        where.append(Job.status.in_(BILLED))
         where.append(paid_col >= Job.amount_paise if status == "PAID" else paid_col < Job.amount_paise)
+    if lifecycle is not None:
+        where.append(Job.status == lifecycle)
     if start is not None:
         where.append(Job.order_date >= start)
     if end is not None:
@@ -335,9 +371,9 @@ def soft_delete_job(s: Session, user: User, job_id: int, reason: str) -> None:
     if not reason.strip():
         raise ValueError("a reason is required")
     job = get_job(s, job_id)
-    before = snapshot(job, JOB_FIELDS)
+    before = snapshot(job, fields_for(job))
     job.deleted_at, job.delete_reason = datetime.now(timezone.utc), reason.strip()
-    audit(s, user, "job", job.id, "delete", before=before, after=snapshot(job, JOB_FIELDS))
+    audit(s, user, "job", job.id, "delete", before=before, after=snapshot(job, fields_for(job)))
     detach_job_payments(s, user, job)
 
 
@@ -401,6 +437,7 @@ def order_draft(s: Session, estimate_id: int) -> dict:
 
 
 # Payment logic lives in rinaaz.payments; re-exported so existing callers keep working (bottom import: cycle).
-from rinaaz.payments import (LIVE, add_payment, apply_credit, customer_balance, detach_job_payments, dues,  # noqa: E402,F401
-                             job_status, list_payments, paid_paise, settle_oldest_first, trim_overpaid, _write_lock,
-                             void_payment)
+from rinaaz.payments import (BILLED, LIVE, add_payment, apply_credit, customer_balance, customer_credit,  # noqa: E402,F401
+                             detach_job_payments, dues, forfeit_credit, job_status, list_credit_moves, list_payments,
+                             paid_paise, refund_credit, settle_oldest_first, trim_overpaid, void_forfeiture,
+                             void_refund, void_payment, _write_lock)

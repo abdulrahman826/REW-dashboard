@@ -9,7 +9,8 @@ from rinaaz.models import Customer, Job, Material, PaymentMode, ThicknessOption
 
 def test_seed_reference_data(session):
     assert session.query(Material).one().density == Decimal("8.2")
-    assert [m.name for m in session.query(PaymentMode).order_by(PaymentMode.id)] == ["Phone Pay", "Google Pay", "Cash"]
+    assert [m.name for m in session.query(PaymentMode).order_by(PaymentMode.id)] == [
+        "Phone Pay", "Google Pay", "Cash", "UPI", "Bank transfer", "NEFT/IMPS/RTGS", "Cheque", "Other"]
     assert Decimal("2.5") in [t.mm for t in session.query(ThicknessOption)]
 
 

@@ -6,8 +6,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from rinaaz import services as svc
-from rinaaz.models import AuditLog, Customer, Estimate, Job, PaymentMode, Payment, ScrapSale, User
-from rinaaz.payments import paid_by_job
+from rinaaz.models import (AuditLog, CreditForfeiture, Customer, CustomerRefund, Estimate, Job, JobEvent, PaymentMode,
+                           Payment, ScrapSale, User)
+from rinaaz.payments import BILLED, paid_by_job
 
 
 def utc(moment: datetime | None) -> datetime | None:
@@ -25,8 +26,15 @@ def job_out(s: Session, job: Job, user: User, paid: int | None = None, customer:
         "width_in": job.width_in, "height_in": job.height_in, "thickness_mm": job.thickness_mm,
         "pieces": job.pieces, "weight_kg": job.weight_kg, "price_per_kg": job.price_per_kg,
         "density": job.density, "amount_rupees": job.amount_paise // 100,
-        "payment_mode_id": job.payment_mode_id, "status": "PAID" if paid >= job.amount_paise else "DUE",
-        "paid_paise": paid, "due_paise": max(job.amount_paise - paid, 0), "notes": job.notes,
+        "payment_mode_id": job.payment_mode_id, "paid_paise": paid, "due_paise": max(job.amount_paise - paid, 0),
+        "notes": job.notes,
+        # PAID / DUE for a billed order, OPEN while it has no bill yet (pending, in progress) or was cancelled
+        "status": ("PAID" if paid >= job.amount_paise else "DUE") if job.status in BILLED else "OPEN",
+        "lifecycle": job.status, "expected_amount_rupees": None if job.est_amount_paise is None else job.est_amount_paise // 100,
+        "advance_paise": 0 if job.status in BILLED else paid, "confirmed_at": utc(job.confirmed_at),
+        "started_at": utc(job.started_at), "completed_at": utc(job.completed_at),
+        "cancelled_at": utc(job.cancelled_at), "cancel_reason": job.cancel_reason,
+        "final_weight_kg": job.final_weight_kg, "final_price_per_kg": job.final_price_per_kg, "dim_v": job.dim_v,
         "sheet_weight_kg": job.sheet_weight_kg, "waste_kg": job.waste_kg,
         "negative_waste": bool(job.waste_kg is not None and job.waste_kg < 0),
         "estimate_id": job.estimate_id, "created_at": utc(job.created_at),
@@ -35,10 +43,14 @@ def job_out(s: Session, job: Job, user: User, paid: int | None = None, customer:
         amount = Decimal(job.amount_paise // 100)
         if job.kind == "extra_cutting":      # no sheet, no scrap: the whole amount is margin
             margin, scrap, excel = amount, Decimal(0), amount
+        elif job.sheet_cost is None:         # not weighed and billed yet (pending, in progress, cancelled): no figures
+            margin = scrap = excel = None
         else:
             margin, scrap, excel = amount - job.sheet_cost, job.scrap_value, job.profit
         out.update(sheet_cost_per_kg=job.sheet_cost_per_kg, scrap_per_kg=job.scrap_per_kg, sheet_cost=job.sheet_cost,
-                   margin=margin, est_scrap_value=scrap, excel_profit=excel, rates_source=job.rates_source)
+                   margin=margin, est_scrap_value=scrap, excel_profit=excel, rates_source=job.rates_source,
+                   bill_adjustment_rupees=None if job.bill_adjustment_paise is None else job.bill_adjustment_paise // 100,
+                   bill_note=job.bill_note, estimate_snapshot=job.estimate_snapshot)
     return out
 
 
@@ -77,13 +89,33 @@ def payments_out(s: Session, rows: list[Payment]) -> list[dict]:
     users = names(User, (p.created_by for p in rows), User.username)
     return [{"id": p.id, "customer_id": p.customer_id, "customer": customers.get(p.customer_id), "job_id": p.job_id,
              "order_no": orders.get(p.job_id), "paid_on": p.paid_on, "amount_paise": p.amount_paise,
-             "mode_id": p.mode_id, "mode": modes.get(p.mode_id), "note": p.note, "voided": p.voided_at is not None,
+             "mode_id": p.mode_id, "mode": modes.get(p.mode_id), "note": p.note, "reference": p.reference,
+             "purpose": p.purpose, "voided": p.voided_at is not None,
              "void_reason": p.void_reason, "created_at": utc(p.created_at), "created_by": users.get(p.created_by)}
             for p in rows]
 
 
 def payment_out(s: Session, p: Payment) -> dict:
     return payments_out(s, [p])[0]
+
+
+def refund_out(s: Session, r: CustomerRefund) -> dict:
+    mode = s.get(PaymentMode, r.mode_id).name if r.mode_id else None
+    return {"id": r.id, "customer_id": r.customer_id, "origin_job_id": r.origin_job_id, "refunded_on": r.refunded_on,
+            "amount_paise": r.amount_paise, "mode_id": r.mode_id, "mode": mode, "reference": r.reference,
+            "reason": r.reason, "voided": r.voided_at is not None, "void_reason": r.void_reason,
+            "created_at": utc(r.created_at)}
+
+
+def forfeiture_out(f: CreditForfeiture) -> dict:
+    return {"id": f.id, "customer_id": f.customer_id, "origin_job_id": f.origin_job_id, "decided_on": f.decided_on,
+            "amount_paise": f.amount_paise, "reason": f.reason, "voided": f.voided_at is not None,
+            "void_reason": f.void_reason, "created_at": utc(f.created_at)}
+
+
+def event_out(e: JobEvent, username: str | None) -> dict:
+    return {"id": e.id, "at": utc(e.at), "user": username, "kind": e.kind, "from_status": e.from_status,
+            "to_status": e.to_status, "details": e.details}
 
 
 ASSISTANT_RESULTS = ("total_weight_kg", "usable_weight_kg", "loss_weight_kg", "sell_value")
@@ -104,7 +136,7 @@ def estimates_out(s: Session, rows: list[Estimate], user: User) -> list[dict]:
     names = dict(s.execute(select(Customer.id, Customer.name).where(Customer.id.in_(cids))).all()) if cids else {}
     ids = [e.id for e in rows]
     converted = dict(s.execute(select(Job.estimate_id, func.min(Job.order_no))
-                               .where(Job.estimate_id.in_(ids), Job.deleted_at.is_(None))
+                               .where(Job.estimate_id.in_(ids), Job.deleted_at.is_(None), Job.status != "cancelled")
                                .group_by(Job.estimate_id)).all()) if ids else {}
     out = []
     for e in rows:

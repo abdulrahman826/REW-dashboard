@@ -37,10 +37,11 @@ def make_session_factory(engine) -> sessionmaker[Session]:
 
 SEED_THICKNESS_MM = ["1", "1.6", "2", "2.5", "3", "4", "5", "6", "8", "10", "12"]  # Weight!Sheet5 D + Record!AZ
 SEED_PAYMENT_MODES = ["Phone Pay", "Google Pay", "Cash"]  # Record!AX17:AX19
+MORE_PAYMENT_MODES = ["UPI", "Bank transfer", "NEFT/IMPS/RTGS", "Cheque", "Other"]   # also added by schema step 4 -> 5
 DEFAULT_DENSITY = Decimal("8.2")  # owner decision 2026-10-21
 
 
-SCHEMA_VERSION = 4  # bump with any table/column change AND add a step to rinaaz.migrations (D-17)
+SCHEMA_VERSION = 5  # bump with any table/column change AND add a step to rinaaz.migrations (D-17)
 
 
 class SchemaMismatch(Exception):
@@ -72,7 +73,7 @@ def _stored_version(engine) -> str | None:
 
 
 def init_db(engine) -> None:
-    from rinaaz import migrations
+    from rinaaz import migrations, schema_v5
     from rinaaz.models import Base, Material, Meta, PaymentMode, SchemaMigration, ThicknessOption
 
     if inspect(engine).get_table_names():   # existing database: only verify it; an older one is migrated offline
@@ -82,6 +83,8 @@ def init_db(engine) -> None:
                 raise UpgradeRequired(found, str(SCHEMA_VERSION))
             raise SchemaMismatch(found, str(SCHEMA_VERSION))
     Base.metadata.create_all(engine)
+    with engine.begin() as conn:                      # triggers and the partial index (not declarable in SQLAlchemy)
+        schema_v5.ensure_objects(conn.exec_driver_sql)
     with make_session_factory(engine)() as s:
         if s.get(Meta, "schema_version") is None:
             s.add(Meta(key="schema_version", value=str(SCHEMA_VERSION)))
@@ -92,5 +95,5 @@ def init_db(engine) -> None:
         if not s.query(ThicknessOption).count():
             s.add_all(ThicknessOption(mm=Decimal(v)) for v in SEED_THICKNESS_MM)
         if not s.query(PaymentMode).count():
-            s.add_all(PaymentMode(name=n) for n in SEED_PAYMENT_MODES)
+            s.add_all(PaymentMode(name=n) for n in SEED_PAYMENT_MODES + MORE_PAYMENT_MODES)
         s.commit()

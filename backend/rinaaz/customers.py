@@ -1,7 +1,7 @@
 """Customer list, detail, edit and merge (D-3, D-12). Callers own the transaction; every write is audited.
 
 Balances reuse the payments money model: outstanding = sum over live orders of max(amount - live linked payments, 0),
-credit = sum of live unlinked payments, never netted. Merged-away customers (merged_into_id set) are hidden."""
+credit = live unlinked payments - refunds - forfeitures, never netted. Merged-away customers (merged_into_id set) are hidden."""
 from sqlalchemy import case, func, select, update
 from sqlalchemy.orm import Session
 
@@ -29,10 +29,9 @@ def list_customers(s: Session, q: str, limit: int, offset: int) -> dict:
     orders = {r.customer_id: r for r in s.execute(
         select(Job.customer_id, func.count().label("orders"), func.sum(owed).label("outstanding"),
                func.sum(case((owed > 0, 1), else_=0)).label("open"))
-        .outerjoin(paid, paid.c.job_id == Job.id).where(LIVE_JOB, Job.customer_id.in_(ids)).group_by(Job.customer_id))}
-    credit = dict(s.execute(select(Payment.customer_id, func.sum(Payment.amount_paise))
-                            .where(pay.LIVE, Payment.job_id.is_(None), Payment.customer_id.in_(ids))
-                            .group_by(Payment.customer_id)).all())
+        .outerjoin(paid, paid.c.job_id == Job.id)        # the order count is of billed orders (spec phase 3)
+        .where(LIVE_JOB, Job.status.in_(pay.BILLED), Job.customer_id.in_(ids)).group_by(Job.customer_id))}
+    credit = pay.credit_by_customer(s, ids)
     return {"items": [{"id": c.id, "name": c.name, "phone": c.phone, "place": c.place,
                        "outstanding_paise": orders[c.id].outstanding if c.id in orders else 0,
                        "credit_paise": credit.get(c.id, 0),

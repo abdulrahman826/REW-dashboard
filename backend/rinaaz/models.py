@@ -140,7 +140,26 @@ class Job(Base):
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     delete_reason: Mapped[str | None] = mapped_column(Text)
+    # Order lifecycle (spec C.3). 'legacy' = recorded as a billed order before tracking; amount_paise stays 0 until billed.
+    status: Mapped[str] = mapped_column(String, server_default="legacy")
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancelled_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    cancel_reason: Mapped[str | None] = mapped_column(Text)
+    estimate_snapshot: Mapped[dict | None] = mapped_column(JSON)       # written once at confirmation
+    est_amount_paise: Mapped[int | None] = mapped_column(Integer)
+    final_weight_kg: Mapped[Decimal | None] = mapped_column(DecStr)
+    final_price_per_kg: Mapped[Decimal | None] = mapped_column(DecStr)
+    bill_adjustment_paise: Mapped[int | None] = mapped_column(Integer)
+    bill_note: Mapped[str | None] = mapped_column(Text)
+    bill_finalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    dim_v: Mapped[int] = mapped_column(Integer, server_default="1")    # 1 = legacy size meaning, 2 = Height/Width (D-23)
     __table_args__ = (
+        CheckConstraint("status in ('legacy','pending','in_progress','completed','cancelled')", name="ck_job_status"),
         CheckConstraint("kind in ('cut','extra_cutting')", name="ck_job_kind"),
         CheckConstraint("amount_paise >= 0 and amount_paise % 100 = 0", name="ck_job_whole_rupees"),
         CheckConstraint("rates_source in ('entered','default')", name="ck_job_rates_source"),
@@ -161,7 +180,91 @@ class Payment(Base):
     voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     void_reason: Mapped[str | None] = mapped_column(Text)
     voided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    __table_args__ = (CheckConstraint("amount_paise > 0", name="ck_payment_positive"),)
+    reference: Mapped[str | None] = mapped_column(String(80))           # UPI / UTR / cheque / transaction reference
+    purpose: Mapped[str] = mapped_column(String(8), server_default="part")   # fixed at insert, informational
+    orig_amount_paise: Mapped[int | None] = mapped_column(Integer)      # written once, never changed (C.4)
+    orig_job_id: Mapped[int | None] = mapped_column(ForeignKey("jobs.id"))
+    orig_source: Mapped[str | None] = mapped_column(String(20))
+    __table_args__ = (
+        CheckConstraint("amount_paise > 0", name="ck_payment_positive"),
+        CheckConstraint("purpose in ('advance','part','final','credit')", name="ck_payment_purpose"),
+        CheckConstraint("orig_source in ('insert','audit_backfill','migration_current')", name="ck_payment_orig_source"),
+    )
+
+
+class JobEvent(Base):
+    """Append-only history of an order's life (triggers refuse update and delete)."""
+    __tablename__ = "job_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id"), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    kind: Mapped[str] = mapped_column(String(16))
+    from_status: Mapped[str | None] = mapped_column(String(16))
+    to_status: Mapped[str | None] = mapped_column(String(16))
+    details: Mapped[dict | None] = mapped_column(JSON)
+    __table_args__ = (CheckConstraint(
+        "kind in ('confirmed','status','bill_changed','spec_change','note','cancelled')", name="ck_job_event_kind"),)
+
+
+class PaymentAdjustment(Base):
+    """Append-only: why a payment's amount or order changed in place (spec C.4). A trigger on `payments` refuses a
+    change that has no matching row here."""
+    __tablename__ = "payment_adjustments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    payment_id: Mapped[int] = mapped_column(ForeignKey("payments.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(32))
+    before_amount_paise: Mapped[int] = mapped_column(Integer)
+    before_job_id: Mapped[int | None] = mapped_column(ForeignKey("jobs.id"))
+    after_amount_paise: Mapped[int] = mapped_column(Integer)
+    after_job_id: Mapped[int | None] = mapped_column(ForeignKey("jobs.id"))
+    counterpart_payment_id: Mapped[int | None] = mapped_column(ForeignKey("payments.id"))
+    reason: Mapped[str] = mapped_column(Text)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    audit_id: Mapped[int | None] = mapped_column(ForeignKey("audit_log.id"))
+    __table_args__ = (
+        UniqueConstraint("payment_id", "seq", name="uq_adjustment_seq"),
+        CheckConstraint("kind in ('apply_credit','detach_order_deleted','detach_order_cancelled','trim_overpaid',"
+                        "'split_reduce','legacy_from_audit')", name="ck_adjustment_kind"),
+    )
+
+
+class CustomerRefund(Base):
+    """A real payout of customer credit: cash out, never revenue (D.2)."""
+    __tablename__ = "customer_refunds"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
+    origin_job_id: Mapped[int | None] = mapped_column(ForeignKey("jobs.id"))
+    refunded_on: Mapped[date] = mapped_column(Date)
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    mode_id: Mapped[int | None] = mapped_column(ForeignKey("payment_modes.id"))
+    reference: Mapped[str | None] = mapped_column(String(80))
+    reason: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    void_reason: Mapped[str | None] = mapped_column(Text)
+    voided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    __table_args__ = (CheckConstraint("amount_paise > 0", name="ck_refund_positive"),)
+
+
+class CreditForfeiture(Base):
+    """The only way customer money becomes income: an owner decision with a reason (D.2)."""
+    __tablename__ = "credit_forfeitures"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
+    origin_job_id: Mapped[int | None] = mapped_column(ForeignKey("jobs.id"))
+    decided_on: Mapped[date] = mapped_column(Date)
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(Text)
+    decided_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    void_reason: Mapped[str | None] = mapped_column(Text)
+    voided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    __table_args__ = (CheckConstraint("amount_paise > 0", name="ck_forfeiture_positive"),)
 
 
 class ScrapSale(Base):

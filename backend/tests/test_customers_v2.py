@@ -243,7 +243,7 @@ def test_merge_moves_everything_and_conserves_balances(session, user):
     after = svc.customer_balance(session, b)
     assert after == {k: ba[k] + bb[k] for k in ba}                                # nothing netted, nothing lost
     assert svc.customer_balance(session, a) == {"invoiced_paise": 0, "collected_paise": 0, "outstanding_paise": 0,
-                                                "credit_paise": 0}
+                                                "credit_paise": 0, "refunded_paise": 0, "forfeited_paise": 0}
     assert session.query(Job).filter_by(customer_id=a).count() == 0
     assert session.query(Estimate).filter_by(customer_id=a).count() == 0
     assert session.query(Payment).filter_by(customer_id=b, voided_at=None).count() == 5          # voided one kept too

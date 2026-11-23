@@ -26,7 +26,11 @@ OWNER_ONLY_ROUTES = {("POST", "/api/payments/{payment_id}/void"), ("POST", "/api
                      ("GET", "/api/export/dues.xlsx"), ("GET", "/api/export/payments.xlsx"),
                      ("GET", "/api/export/report.xlsx"), ("GET", "/api/export/customer/{customer_id}.xlsx"),
                      ("GET", "/api/audit"), ("GET", "/api/backups"), ("POST", "/api/backups"),
-                     ("GET", "/api/backups/{backup_name}/download")}
+                     ("GET", "/api/backups/{backup_name}/download"),
+                     ("POST", "/api/jobs/{job_id}/cancel"), ("POST", "/api/jobs/{job_id}/mark-completed"),
+                     ("GET", "/api/customers/{customer_id}/credit-moves"), ("POST", "/api/customers/{customer_id}/refunds"),
+                     ("POST", "/api/customers/{customer_id}/forfeitures"), ("POST", "/api/refunds/{refund_id}/void"),
+                     ("POST", "/api/forfeitures/{forfeiture_id}/void")}
 SCRAP = {"sold_on": "2026-10-21", "weight_kg": 1.5, "amount_rupees": 90, "buyer": "Test Buyer"}
 PASSWORDS = {"owner": "ownerpass1", "assistant": "asstpass12"}
 
@@ -50,8 +54,14 @@ def test_leak_scanner_finds_nested_keys():
     assert leaked_keys([{"x": 1}, "profit", {"y": [2]}]) == set()
 
 
+def _confirm(owner, estimate_id, key, **body):
+    r = owner.post(f"/api/estimates/{estimate_id}/confirm", json=body, headers={"Idempotency-Key": key})
+    assert r.status_code == 201, r.text
+    return r.json()["order"]["id"]
+
+
 @pytest.fixture()
-def ids(api_owner):
+def ids(api_owner, api_app):
     """Data created by the owner: a job, a second job (to delete), a customer, an estimate. Default rates are set so
     assistants can create orders."""
     api_owner.put("/api/settings", json={"default_sheet_cost_per_kg": 70, "default_scrap_per_kg": 33})
@@ -65,7 +75,21 @@ def ids(api_owner):
     merge = api_owner.post("/api/customers", json={"name": "Test Customer M"}).json()
     scrap = api_owner.post("/api/scrap-sales", json=SCRAP).json()
     backup_name = api_owner.post("/api/backups").json()["name"]
-    return dict(backup_name=backup_name, scrap_id=scrap["id"], merge_id=merge["id"], job_id=job["id"], doomed_id=doomed["id"], customer_id=job["customer_id"], estimate_id=est["id"],
+    # lifecycle: two confirmed (pending) orders, an order recorded before tracking, plenty of credit, a refund, a forfeiture
+    new_est = lambda: api_owner.post("/api/estimates", json={**EST, "customer_name": "Test Customer A"}).json()["id"]  # noqa: E731
+    pending_id, cancel_id = _confirm(api_owner, new_est(), "fx-pending"), _confirm(api_owner, new_est(), "fx-cancel")
+    legacy = api_owner.post("/api/jobs", json=JOB).json()
+    from rinaaz.models import Job
+    with api_app.state.session_factory() as s:
+        s.get(Job, legacy["id"]).status = "legacy"
+        s.commit()
+    api_owner.post("/api/payments", json={"customer_id": job["customer_id"], "amount_rupees": 9000})
+    refund = api_owner.post(f"/api/customers/{job['customer_id']}/refunds", headers={"Idempotency-Key": "fx-refund"},
+                            json={"amount_rupees": 10, "reason": "fixture"}).json()
+    forfeit = api_owner.post(f"/api/customers/{job['customer_id']}/forfeitures", headers={"Idempotency-Key": "fx-forfeit"},
+                             json={"amount_rupees": 10, "reason": "fixture"}).json()
+    return dict(pending_id=pending_id, cancel_id=cancel_id, legacy_id=legacy["id"], refund_id=refund["id"],
+                forfeiture_id=forfeit["id"], backup_name=backup_name, scrap_id=scrap["id"], merge_id=merge["id"], job_id=job["id"], doomed_id=doomed["id"], customer_id=job["customer_id"], estimate_id=est["id"],
                 thickness_id=thickness["id"], mode_id=1, user_id=asst["id"], payment_id=payment["payments"][0]["id"])
 
 
@@ -103,11 +127,25 @@ def routes(ids, role="owner"):
         ("GET", "/api/payments", {}),
         ("POST", "/api/payments/{payment_id}/void", {"json": {"reason": "typo"}}),
         ("POST", "/api/customers/{customer_id}/apply-credit", {}),
+        ("GET", "/api/customers/{customer_id}/credit-moves", {}),
+        ("POST", "/api/customers/{customer_id}/refunds",
+         {"json": {"amount_rupees": 100, "reason": "customer asked"}, "headers": {"Idempotency-Key": "route-refund"}}),
+        ("POST", "/api/customers/{customer_id}/forfeitures",
+         {"json": {"amount_rupees": 100, "reason": "kept"}, "headers": {"Idempotency-Key": "route-forfeit"}}),
+        ("POST", "/api/refunds/{refund_id}/void", {"json": {"reason": "typo"}}),
+        ("POST", "/api/forfeitures/{forfeiture_id}/void", {"json": {"reason": "typo"}}),
         ("GET", "/api/dues", {}),
         ("POST", "/api/estimates", {"json": EST}),
         ("GET", "/api/estimates", {"params": {"q": "Test"}}),
         ("GET", "/api/estimates/{estimate_id}", {}),
         ("GET", "/api/estimates/{estimate_id}/order-draft", {}),
+        ("POST", "/api/estimates/{estimate_id}/confirm",
+         {"json": {"advance": {"amount_rupees": 200, "reference": "UTR1"}}, "headers": {"Idempotency-Key": "route-confirm"}}),
+        ("GET", "/api/jobs/{job_id}/events", {}),
+        ("POST", "/api/jobs/{job_id}/start", {}),
+        ("POST", "/api/jobs/{job_id}/complete", {"json": {"final_weight_kg": 9.5}}),
+        ("POST", "/api/jobs/{job_id}/cancel", {"json": {"reason": "customer changed mind"}}),
+        ("POST", "/api/jobs/{job_id}/mark-completed", {"json": {}}),
         ("GET", "/api/reports/summary", {"params": {"start": "2026-10-01", "end": "2026-11-01"}}),
         ("GET", "/api/reports/weekly", {"params": {"start": "2026-10-01"}}),
         ("GET", "/api/reports/monthly", {"params": {"year": 2026}}),
@@ -131,11 +169,14 @@ def routes(ids, role="owner"):
     ]
     out = []
     for method, template, kw in table:
-        job_id = ids["doomed_id"] if template.endswith("/delete") else ids["job_id"]
+        which = {"delete": "doomed_id", "start": "pending_id", "complete": "pending_id", "cancel": "cancel_id",
+                 "mark-completed": "legacy_id"}.get(template.rsplit("/", 1)[-1], "job_id")
+        job_id = ids[which]
         cid = ids["merge_id"] if template.endswith("/merge") else c      # the merge route merges M into the main customer
         out.append((method, template, template.format(
             job_id=job_id, estimate_id=e, thickness_id=ids["thickness_id"], mode_id=ids["mode_id"], user_id=ids["user_id"],
-            payment_id=ids["payment_id"], customer_id=cid, scrap_id=ids["scrap_id"], backup_name=ids["backup_name"]), kw))
+            payment_id=ids["payment_id"], customer_id=cid, scrap_id=ids["scrap_id"], backup_name=ids["backup_name"],
+            refund_id=ids["refund_id"], forfeiture_id=ids["forfeiture_id"]), kw))
     return out
 
 
@@ -172,7 +213,7 @@ def test_assistant_matrix(api_asst, api_owner, ids):
             if leaked_keys(r.json()):
                 bad.append((method, path, "leaks", leaked_keys(r.json())))
     assert bad == []
-    assert ok == 24      # +1: GET /dashboard (the only new route an assistant may call)
+    assert ok == 28      # +1: GET /dashboard; +4: confirm, events, start, complete (lifecycle routes a worker may call)
     assert api_owner.get(f"/api/jobs/{ids['doomed_id']}").status_code == 200  # forbidden delete did nothing
 
 

@@ -15,10 +15,12 @@ from rinaaz.models import IdempotencyKey, User
 TTL_SECONDS = 24 * 3600
 
 
-def run_idempotent(request: Request, s: Session, user: User, body, run, status: int = 201):
+def run_idempotent(request: Request, s: Session, user: User, body, run, status: int = 201, required: bool = False):
     """Run `run()` (does the write, returns a JSON-able reply) once per Idempotency-Key; replay it afterwards."""
     key = request.headers.get("Idempotency-Key")
     if key is None:
+        if required:
+            raise HTTPException(422, "an Idempotency-Key header is required")
         return run()
     if not 1 <= len(key) <= 200:
         raise HTTPException(422, "invalid Idempotency-Key")

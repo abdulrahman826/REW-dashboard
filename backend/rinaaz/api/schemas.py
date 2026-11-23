@@ -18,6 +18,8 @@ Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 CustomerName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Phone = Annotated[str, StringConstraints(strip_whitespace=True, max_length=32)]
 Place = Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)]
+Reference = Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)]     # UPI / UTR / cheque number
+Adjustment = Annotated[int, Field(ge=-100_000_000, le=100_000_000)]
 
 
 # ---------- request models ----------
@@ -93,10 +95,55 @@ class PaymentIn(BaseModel):
     mode_id: int | None = None
     job_id: int | None = None   # omit to settle oldest orders first
     note: Note | None = None
+    reference: Reference | None = None
 
 
 class VoidIn(BaseModel):
     reason: Reason
+
+
+class AdvanceIn(BaseModel):
+    amount_rupees: Rupees
+    paid_on: date | None = None
+    mode_id: int | None = None
+    reference: Reference | None = None
+    note: Note | None = None
+
+
+class ConfirmIn(BaseModel):
+    """Confirm a saved estimate as an order; an advance may be taken in the same step."""
+    customer_name: CustomerName | None = None          # only needed when the estimate has no customer
+    order_date: date | None = None
+    notes: Note | None = None
+    advance: AdvanceIn | None = None
+
+
+class CompleteIn(BaseModel):
+    final_weight_kg: Kg
+    final_price_per_kg: Price | None = None            # omitted -> the order's price
+    bill_adjustment_rupees: Adjustment = 0             # owner only; negative = discount; needs a note
+    bill_note: Note | None = None
+    completed_on: date | None = None
+
+
+class MarkCompletedIn(BaseModel):
+    completed_on: date | None = None
+
+
+class RefundIn(BaseModel):
+    amount_rupees: Rupees
+    reason: Reason
+    refunded_on: date | None = None
+    mode_id: int | None = None
+    reference: Reference | None = None
+    origin_job_id: int | None = None
+
+
+class ForfeitIn(BaseModel):
+    amount_rupees: Rupees
+    reason: Reason
+    decided_on: date | None = None
+    origin_job_id: int | None = None
 
 
 class ScrapSaleIn(BaseModel):

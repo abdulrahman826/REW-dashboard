@@ -7,12 +7,12 @@ producing the old shape after the models change.
 
 Also here: the row counts and legacy report totals that every migration, restore and new backup is checked against."""
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Callable
 
-from rinaaz import db
+from rinaaz import db, schema_v5
 
 
 class MigrationError(Exception):
@@ -28,7 +28,8 @@ class Step:
     from_version: int
     to_version: int
     name: str
-    apply: Callable[[sqlite3.Connection], None]
+    apply: Callable[[sqlite3.Connection], list[str] | None]    # may return notes for the migration report
+    adds_rows: dict = field(default_factory=dict)   # {table: most rows the step may ADD to an existing table (seeds)}
 
 
 def _v3_idempotency_keys(con: sqlite3.Connection) -> None:
@@ -47,6 +48,8 @@ def _v4_schema_migrations(con: sqlite3.Connection) -> None:
 STEPS: list[Step] = [
     Step(2, 3, "add idempotency_keys", _v3_idempotency_keys),
     Step(3, 4, "add schema_migrations (no data change)", _v4_schema_migrations),
+    Step(4, 5, "order lifecycle, payment history, refunds", schema_v5.apply,
+         {"payment_modes": len(schema_v5.NEW_MODES)}),
 ]
 
 
@@ -71,6 +74,15 @@ def pending(version: int | None, target: int | None = None) -> list[Step]:
     return out
 
 
+def allowed_growth(version: int | None) -> dict[str, int]:
+    """{table: rows the pending steps may legitimately add} - everything else must keep its exact row count."""
+    out: dict[str, int] = {}
+    for step in pending(version):
+        for table, n in step.adds_rows.items():
+            out[table] = out.get(table, 0) + n
+    return out
+
+
 def can_migrate(version: int) -> bool:
     """True when `version` is current or an ordered chain of steps reaches the current version."""
     return version == db.SCHEMA_VERSION or bool(pending(version)) and pending(version)[-1].to_version == db.SCHEMA_VERSION
@@ -86,7 +98,7 @@ def run_steps(con: sqlite3.Connection, target: int | None = None, pre_backup: st
             con.execute("BEGIN IMMEDIATE")
             if stored_version(con) != step.from_version:
                 raise RuntimeError("the stored version changed while migrating")
-            step.apply(con)
+            notes = step.apply(con) or []
             con.execute("UPDATE meta SET value=? WHERE key='schema_version'", (str(step.to_version),))
             if _has_table(con, "schema_migrations"):
                 con.execute("INSERT OR REPLACE INTO schema_migrations (version, name, applied_at, pre_backup) "
@@ -99,6 +111,7 @@ def run_steps(con: sqlite3.Connection, target: int | None = None, pre_backup: st
                 pass
             raise MigrationError(step.name, e) from None
         applied.append(f"{step.from_version}->{step.to_version} {step.name}")
+        applied.extend(f"  {n}" for n in notes)
     return applied
 
 

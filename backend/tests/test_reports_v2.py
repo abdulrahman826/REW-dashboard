@@ -115,7 +115,8 @@ def test_summary_key_set_is_exactly_the_contract(session, mixed):
     assert set(reports.summary(session, *OCT)) == {
         "orders", "billed_paise", "collected_paise", "outstanding_now_paise", "credit_now_paise",
         "paid_on_period_orders_paise", "due_on_period_orders_paise", "margin", "scrap_sold", "est_unsold_scrap_value",
-        "est_scrap_weight_kg", "scrap_on_hand_kg", "profit", "sheet_weight_kg", "income_paise", "paid_paise", "due_paise"}
+        "est_scrap_weight_kg", "scrap_on_hand_kg", "profit", "sheet_weight_kg", "income_paise", "paid_paise", "due_paise",
+        "refunded_paise", "forfeited_paise"}
 
 
 def test_outstanding_and_credit_are_all_time_not_period(session, mixed):
@@ -211,7 +212,7 @@ def test_empty_period_returns_zeros(session):
                  "credit_now_paise": 0, "paid_on_period_orders_paise": 0, "due_on_period_orders_paise": 0,
                  "margin": zero, "scrap_sold": {"weight_kg": zero, "amount_paise": 0}, "est_unsold_scrap_value": zero,
                  "est_scrap_weight_kg": zero, "scrap_on_hand_kg": zero, "profit": zero, "sheet_weight_kg": zero,
-                 "income_paise": 0, "paid_paise": 0, "due_paise": 0}
+                 "income_paise": 0, "paid_paise": 0, "due_paise": 0, "refunded_paise": 0, "forfeited_paise": 0}
 
 
 def test_range_includes_start_and_excludes_end(session, user):

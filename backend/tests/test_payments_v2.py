@@ -18,7 +18,7 @@ JOB_ASST = {k: v for k, v in JOB.items() if k not in ("density", "sheet_cost_per
 OWNER_ONLY = {"profit", "margin", "sheet_cost", "sheet_cost_per_kg", "scrap_per_kg", "scrap_value", "material_cost",
               "margin_incl_scrap", "rates_source", "excel_profit", "est_scrap_value"}
 PAYMENT_OUT_KEYS = {"id", "customer_id", "customer", "job_id", "order_no", "paid_on", "amount_paise", "mode_id", "mode",
-                    "note", "voided", "void_reason", "created_at", "created_by"}
+                    "note", "voided", "void_reason", "created_at", "created_by", "reference", "purpose"}
 
 
 def job(s, u, **kw):
@@ -60,7 +60,7 @@ def test_add_payment_returns_a_list_and_caps_at_owed(session, user):
     assert (credit.note, credit.mode_id, credit.paid_on) == ("credit from overpayment", 3, D1)
     assert svc.job_status(session, j) == "PAID" and svc.paid_paise(session, j.id) == 145000
     assert svc.customer_balance(session, j.customer_id) == {
-        "invoiced_paise": 145000, "collected_paise": 200000, "outstanding_paise": 0, "credit_paise": 55000}
+        "invoiced_paise": 145000, "collected_paise": 200000, "outstanding_paise": 0, "credit_paise": 55000, "refunded_paise": 0, "forfeited_paise": 0}
 
 
 def test_partial_payment_creates_no_credit(session, user):
@@ -87,7 +87,7 @@ def test_outstanding_and_credit_are_never_netted(session, user):
     second = job(session, user)                              # new 1450 order stays DUE
     assert svc.job_status(session, second) == "DUE"
     assert svc.customer_balance(session, first.customer_id) == {
-        "invoiced_paise": 290000, "collected_paise": 200000, "outstanding_paise": 145000, "credit_paise": 55000}
+        "invoiced_paise": 290000, "collected_paise": 200000, "outstanding_paise": 145000, "credit_paise": 55000, "refunded_paise": 0, "forfeited_paise": 0}
 
 
 def test_outstanding_is_sum_of_per_order_owed_floored_at_zero(session, user):
@@ -678,7 +678,7 @@ def test_lowering_an_order_turns_the_overpaid_part_into_credit(session, user):
     svc.update_job(session, user, j.id, weight_kg="9.5")                     # 1450 -> 1378
     assert j.amount_paise == 137800
     bal = svc.customer_balance(session, j.customer_id)
-    assert bal == {"invoiced_paise": 137800, "collected_paise": 145000, "outstanding_paise": 0, "credit_paise": 7200}
+    assert bal == {"invoiced_paise": 137800, "collected_paise": 145000, "outstanding_paise": 0, "credit_paise": 7200, "refunded_paise": 0, "forfeited_paise": 0}
     assert svc.job_status(session, j) == "PAID" and svc.paid_paise(session, j.id) == 137800
     linked, credit = rows(session, j.customer_id)
     assert (linked.job_id, linked.amount_paise) == (j.id, 137800)

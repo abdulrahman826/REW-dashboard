@@ -1,12 +1,15 @@
-from fastapi import APIRouter
+from datetime import date
+
+from fastapi import APIRouter, Request
 
 from rinaaz import customers as cust
 from rinaaz import payments as pay
 from rinaaz import services as svc
 from rinaaz.api.deps import DB, Me, Owner, guarded
 from rinaaz.api.payments import Limit, Offset
-from rinaaz.api.schemas import CustomerIn, CustomerPatch, MergeIn
-from rinaaz.api.serializers import job_out, payments_out
+from rinaaz.api.idempotency import run_idempotent
+from rinaaz.api.schemas import CustomerIn, CustomerPatch, ForfeitIn, MergeIn, RefundIn, VoidIn
+from rinaaz.api.serializers import forfeiture_out, job_out, payments_out, refund_out
 
 router = APIRouter()
 
@@ -49,3 +52,38 @@ def merge(customer_id: int, body: MergeIn, user: Owner, s: DB):
 def apply_credit(customer_id: int, user: Me, s: DB):
     made = guarded(lambda: svc.apply_credit(s, user, customer_id))
     return {"applied_paise": sum(p.amount_paise for p in made), "payments": payments_out(s, made)}
+
+
+# ---------- customer credit that leaves or is kept: owner decisions (spec D.2) ----------
+@router.get("/customers/{customer_id}/credit-moves")
+def credit_moves(customer_id: int, user: Owner, s: DB):
+    guarded(lambda: svc.get_customer(s, customer_id, allow_merged=True))
+    refunds, forfeits = svc.list_credit_moves(s, customer_id)
+    return {"refunds": [refund_out(s, r) for r in refunds], "forfeitures": [forfeiture_out(f) for f in forfeits]}
+
+
+@router.post("/customers/{customer_id}/refunds", status_code=201)
+def refund(customer_id: int, body: RefundIn, request: Request, user: Owner, s: DB):
+    """A real payout of customer credit (cash out). Needs an Idempotency-Key."""
+    return run_idempotent(request, s, user, body, lambda: refund_out(s, guarded(lambda: svc.refund_credit(
+        s, user, customer_id=customer_id, amount_rupees=body.amount_rupees, refunded_on=body.refunded_on or date.today(),
+        reason=body.reason, mode_id=body.mode_id, reference=body.reference, origin_job_id=body.origin_job_id))),
+        required=True)
+
+
+@router.post("/customers/{customer_id}/forfeitures", status_code=201)
+def forfeit(customer_id: int, body: ForfeitIn, request: Request, user: Owner, s: DB):
+    """The owner keeps the customer's credit as income. Needs a reason and an Idempotency-Key."""
+    return run_idempotent(request, s, user, body, lambda: forfeiture_out(guarded(lambda: svc.forfeit_credit(
+        s, user, customer_id=customer_id, amount_rupees=body.amount_rupees, decided_on=body.decided_on or date.today(),
+        reason=body.reason, origin_job_id=body.origin_job_id))), required=True)
+
+
+@router.post("/refunds/{refund_id}/void")
+def void_refund(refund_id: int, body: VoidIn, user: Owner, s: DB):
+    return refund_out(s, guarded(lambda: svc.void_refund(s, user, refund_id, body.reason)))
+
+
+@router.post("/forfeitures/{forfeiture_id}/void")
+def void_forfeiture(forfeiture_id: int, body: VoidIn, user: Owner, s: DB):
+    return forfeiture_out(guarded(lambda: svc.void_forfeiture(s, user, forfeiture_id, body.reason)))

@@ -2,13 +2,14 @@ from datetime import date
 
 from fastapi import APIRouter, HTTPException, Request
 
+from rinaaz import orders
 from rinaaz import payments as pay
 from rinaaz import services as svc
 from rinaaz.api.deps import DB, Me, Owner, assistant_no_owner_fields, guarded
 from rinaaz.api.idempotency import run_idempotent
 from rinaaz.api.payments import Limit, Offset
-from rinaaz.api.schemas import DeleteIn, ExtraIn, JobIn, JobPatch
-from rinaaz.api.serializers import audit_out, job_out, payments_out
+from rinaaz.api.schemas import CompleteIn, DeleteIn, ExtraIn, JobIn, JobPatch, MarkCompletedIn, VoidIn
+from rinaaz.api.serializers import audit_out, event_out, job_out, payments_out
 
 router = APIRouter()
 
@@ -30,13 +31,13 @@ def create_extra(body: ExtraIn, request: Request, user: Me, s: DB):
 @router.get("/jobs")
 def list_jobs(user: Me, s: DB, q: str | None = None, status: str | None = None, start: date | None = None,
               end: date | None = None, customer_id: int | None = None, kind: str | None = None,
-              rates_source: str | None = None, sort: str = "order_date", order: str = "desc", limit: Limit = 50,
-              offset: Offset = 0):
+              rates_source: str | None = None, lifecycle: str | None = None, sort: str = "order_date",
+              order: str = "desc", limit: Limit = 50, offset: Offset = 0):
     if rates_source is not None and user.role != "owner":
         raise HTTPException(403, "owner only")
     rows, total = guarded(lambda: svc.list_jobs(
         s, q=q, status=status, start=start, end=end, customer_id=customer_id, kind=kind, rates_source=rates_source,
-        sort=sort, order=order, limit=limit, offset=offset))
+        lifecycle=lifecycle, sort=sort, order=order, limit=limit, offset=offset))
     return {"items": [job_out(s, j, user, paid, name) for j, name, paid in rows], "total": total}
 
 
@@ -77,3 +78,37 @@ def patch_job(job_id: int, body: JobPatch, user: Me, s: DB):
 def delete_job(job_id: int, body: DeleteIn, user: Owner, s: DB):
     guarded(lambda: svc.soft_delete_job(s, user, job_id, body.reason))
     return {"ok": True}
+
+
+# ---------- lifecycle (spec C.3): confirm is on the estimate; these move a pending order along ----------
+@router.get("/jobs/{job_id}/events")
+def job_events(job_id: int, user: Me, s: DB):
+    guarded(lambda: svc.get_job(s, job_id))
+    rows = guarded(lambda: orders.events(s, job_id))
+    return {"items": [event_out(e, name) for e, name in rows], "total": len(rows)}
+
+
+@router.post("/jobs/{job_id}/start")
+def start(job_id: int, user: Me, s: DB):
+    return job_out(s, guarded(lambda: orders.start_order(s, user, job_id)), user)
+
+
+@router.post("/jobs/{job_id}/complete")
+def complete(job_id: int, body: CompleteIn, user: Me, s: DB):
+    if body.bill_adjustment_rupees and user.role != "owner":
+        raise HTTPException(403, "owner only")
+    return job_out(s, guarded(lambda: orders.complete_order(
+        s, user, job_id, final_weight_kg=body.final_weight_kg, final_price_per_kg=body.final_price_per_kg,
+        bill_adjustment_rupees=body.bill_adjustment_rupees, bill_note=body.bill_note,
+        completed_on=body.completed_on)), user)
+
+
+@router.post("/jobs/{job_id}/cancel")
+def cancel(job_id: int, body: VoidIn, user: Owner, s: DB):
+    job, credited = guarded(lambda: orders.cancel_order(s, user, job_id, body.reason))
+    return {**job_out(s, job, user), "advance_to_credit_paise": credited}
+
+
+@router.post("/jobs/{job_id}/mark-completed")
+def mark_completed(job_id: int, body: MarkCompletedIn, user: Owner, s: DB):
+    return job_out(s, guarded(lambda: orders.mark_legacy_completed(s, user, job_id, body.completed_on)), user)

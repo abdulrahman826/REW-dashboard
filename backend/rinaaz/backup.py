@@ -386,7 +386,9 @@ def _stage(source: Path, info: BackupInfo, staging: Path, res: StagedResult, hoo
             raise BackupError(str(e)) from None
         _step(hook, 5)
         res.counts_after = migrations.table_counts(con)
-        lost = {t: (n, res.counts_after.get(t)) for t, n in res.counts_before.items() if res.counts_after.get(t) != n}
+        room = migrations.allowed_growth(info.schema_version)          # seeds a step adds on purpose
+        lost = {t: (n, a) for t, n in res.counts_before.items() for a in [res.counts_after.get(t)]
+                if a is None or not n <= a <= n + room.get(t, 0)}
         if lost:
             raise BackupError(f"row counts changed during migration (table: before, after): {lost}")
         if migrations.legacy_totals(con) != res.totals:

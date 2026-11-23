@@ -114,8 +114,8 @@ def test_oversized_key_is_422(api_owner):
 
 
 # ---- schema 2 -> 3 ----
-def test_schema_version_is_4_and_idempotency_table_exists(engine):
-    assert SCHEMA_VERSION == 4
+def test_schema_version_is_5_and_idempotency_table_exists(engine):
+    assert SCHEMA_VERSION == 5
     with engine.connect() as c:
         cols = {r[1] for r in c.execute(text("PRAGMA table_info(idempotency_keys)"))}
     assert cols == {"key", "user_id", "method_path", "request_hash", "response_status", "response_json", "created_at"}
@@ -125,12 +125,11 @@ def test_upgrade_from_2_is_additive_and_never_done_at_startup(tmp_path):
     import sqlite3
     from rinaaz import migrations
     from rinaaz.db import UpgradeRequired
-    path = tmp_path / "v2.db"
+    from tests.test_migrations import load_v3       # the frozen schema-3 database, turned back into schema 2
+    path = load_v3(tmp_path / "v2.db", "v3_empty.sql")
     eng = make_engine(f"sqlite:///{path}")
-    init_db(eng)
     with eng.begin() as c:
         c.execute(text("DROP TABLE idempotency_keys"))
-        c.execute(text("DROP TABLE schema_migrations"))
         c.execute(text("UPDATE meta SET value='2' WHERE key='schema_version'"))
         c.execute(text("INSERT INTO users (username, password_hash, role, active, credential_version, created_at) "
                        "VALUES ('keep','x','owner',1,0,'2026-10-21 00:00:00')"))
@@ -138,16 +137,16 @@ def test_upgrade_from_2_is_additive_and_never_done_at_startup(tmp_path):
         init_db(eng)
     eng.dispose()
     con = sqlite3.connect(path)
-    assert [a.split()[0] for a in migrations.run_steps(con)] == ["2->3", "3->4"]
-    assert con.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == "4"
+    assert [a.split()[0] for a in migrations.run_steps(con)] == ["2->3", "3->4", "4->5"]
+    assert con.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == "5"
     assert con.execute("SELECT count(*) FROM idempotency_keys").fetchone()[0] == 0
-    assert con.execute("SELECT username FROM users").fetchone()[0] == "keep"
+    assert "keep" in [r[0] for r in con.execute("SELECT username FROM users")]
     assert migrations.run_steps(con) == []          # nothing left to do
     con.close()
     init_db(make_engine(f"sqlite:///{path}"))       # now starts
 
 
-@pytest.mark.parametrize("stored", ["1", "5", "x"])
+@pytest.mark.parametrize("stored", ["1", "6", "x"])
 def test_other_versions_still_refuse(tmp_path, stored):
     eng = make_engine(f"sqlite:///{tmp_path / 'o.db'}")
     init_db(eng)

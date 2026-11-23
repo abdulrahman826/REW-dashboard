@@ -18,7 +18,8 @@ def test_reference_shape_for_both_roles(api_owner, api_asst):
         assert set(r) == {"density", "thickness_mm", "payment_modes", "business", "rates_configured", "rounding"}
         assert r["density"] == 8.2 and r["rounding"] == "half-up (provisional)"
         assert r["thickness_mm"] == sorted(r["thickness_mm"]) and r["thickness_mm"][0] == 1
-        assert [m["name"] for m in r["payment_modes"]] == ["Phone Pay", "Google Pay", "Cash"]
+        assert [m["name"] for m in r["payment_modes"]] == ["Phone Pay", "Google Pay", "Cash", "UPI", "Bank transfer",
+                                                         "NEFT/IMPS/RTGS", "Cheque", "Other"]
         assert all(set(m) == {"id", "name"} for m in r["payment_modes"])
         assert r["business"] == {"name": "", "address": "", "phone": "", "quote_footer": ""}
         assert r["rates_configured"] is False
@@ -47,7 +48,8 @@ def test_get_settings_defaults(api_owner):
     assert r["density"] == 8.2 and r["default_sheet_cost_per_kg"] is None and r["default_scrap_per_kg"] is None
     assert r["business"] == {"name": "", "address": "", "phone": "", "quote_footer": ""}
     assert [t["mm"] for t in r["thickness"]][:3] == [1, 1.6, 2] and set(r["thickness"][0]) == {"id", "mm"}
-    assert [(m["name"], m["active"]) for m in r["payment_modes"]] == [("Phone Pay", True), ("Google Pay", True), ("Cash", True)]
+    assert [(m["name"], m["active"]) for m in r["payment_modes"]] == [
+        (n, True) for n in ("Phone Pay", "Google Pay", "Cash", "UPI", "Bank transfer", "NEFT/IMPS/RTGS", "Cheque", "Other")]
     assert r["session_hours"] == 12 and "backup_dir" in r
 
 

@@ -26,11 +26,12 @@ def _pay(body: PaymentIn, user, s):
     if body.job_id is not None:
         made = guarded(lambda: svc.add_payment(s, user, customer_id=body.customer_id, job_id=body.job_id,
                                                paid_on=when, amount_rupees=body.amount_rupees,
-                                               mode_id=body.mode_id, note=note))
+                                               mode_id=body.mode_id, note=note,
+                                               reference=body.reference))
     else:
         made = guarded(lambda: svc.settle_oldest_first(s, user, customer_id=body.customer_id, paid_on=when,
                                                        amount_rupees=body.amount_rupees, mode_id=body.mode_id,
-                                                       note=note))
+                                                       note=note, reference=body.reference))
     return {"payments": payments_out(s, made),
             "credit_created_paise": sum(p.amount_paise for p in made if p.job_id is None)}
 

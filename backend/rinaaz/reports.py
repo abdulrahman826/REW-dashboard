@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from rinaaz import scrap
 from rinaaz.models import Job, Payment, ScrapSale
-from rinaaz.payments import LIVE, dues, list_payments, paid_by_job
+from rinaaz.payments import BILLED, LIVE, dues, list_payments, paid_by_job, period_credit_moves
 
 ZERO = Decimal(0)
 MAX_PERIODS = 2000
@@ -63,7 +63,8 @@ def _fold(s: Session, periods: list[tuple[date, date]]) -> list[dict]:
     bucket = lambda day: acc[bisect_right(starts, day) - 1]                       # noqa: E731
     jobs = s.execute(select(Job.id, Job.order_date, Job.kind, Job.amount_paise, Job.profit, Job.scrap_value,
                             Job.waste_kg, Job.sheet_weight_kg)
-                     .where(Job.deleted_at.is_(None), Job.order_date >= first, Job.order_date < last)).all()
+                     .where(Job.deleted_at.is_(None), Job.status.in_(BILLED), Job.order_date >= first,
+                            Job.order_date < last)).all()
     paid = paid_by_job(s, [j.id for j in jobs])
     for j in jobs:
         a = bucket(j.order_date)
@@ -97,6 +98,7 @@ def summary(s: Session, start: date, end: date) -> dict:
                                                                   Job.waste_kg.is_not(None))) if w > 0), ZERO)
     on_hand = max(made - scrap.sold_totals(s)[0], ZERO)
     due = a["billed"] - a["paid_on_orders"]
+    moves = period_credit_moves(s, start, max(start, end))
     return {
         "orders": a["orders"], "billed_paise": a["billed"], "collected_paise": a["collected"],
         "outstanding_now_paise": totals["total_outstanding_paise"], "credit_now_paise": totals["total_credit_paise"],
@@ -105,6 +107,7 @@ def summary(s: Session, start: date, end: date) -> dict:
         "est_unsold_scrap_value": a["est_value"], "est_scrap_weight_kg": a["est_kg"], "scrap_on_hand_kg": on_hand,
         "profit": a["margin"] + _rupees(a["sold_paise"]), "sheet_weight_kg": a["sheet_kg"],
         "income_paise": a["billed"], "paid_paise": a["paid_on_orders"], "due_paise": due,      # legacy keys
+        **moves,                       # refunded_paise (cash out), forfeited_paise (other income)
     }
 
 

@@ -134,10 +134,10 @@ def test_reactivated_user_must_log_in_again(api_app):
     login(api_app)
 
 
-def test_schema_has_credential_version_and_stays_v4(api_app):
+def test_schema_has_credential_version_and_stays_v5(api_app):
     cols = {c["name"]: c for c in inspect(api_app.state.engine).get_columns("users")}
     assert "credential_version" in cols and cols["credential_version"]["nullable"] is False
-    assert TestClient(api_app).get("/api/health").json()["schema_version"] == 4
+    assert TestClient(api_app).get("/api/health").json()["schema_version"] == 5
 
 
 def test_cookie_without_session_markers_is_rejected(api_app):

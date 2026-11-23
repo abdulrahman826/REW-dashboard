@@ -90,7 +90,8 @@ def test_deleted_order_disappears_everywhere_and_payments_are_detached_as_credit
         svc.get_job(session, job.id)
     assert svc.dues(session)["items"] == []
     bal = svc.customer_balance(session, job.customer_id)
-    assert bal == {"invoiced_paise": 0, "collected_paise": 50000, "outstanding_paise": 0, "credit_paise": 50000}
+    assert bal == {"invoiced_paise": 0, "collected_paise": 50000, "outstanding_paise": 0, "credit_paise": 50000,
+                   "refunded_paise": 0, "forfeited_paise": 0}
     s = reports.summary(session, date(2026, 10, 1), date(2026, 11, 1))
     assert (s["orders"], s["income_paise"], s["paid_paise"], s["due_paise"]) == (0, 0, 0, 0)
     assert count(session, Payment) == 1

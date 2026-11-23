@@ -174,15 +174,18 @@ def test_converted_order_no_is_lowest_live_order(api_owner):
     eid, other = make(api_owner, "Test Customer A"), make(api_owner, "Test Customer B")
     api_owner.post("/api/jobs", json=JOB)                                            # order 1, unrelated
     first = api_owner.post("/api/jobs", json={**JOB, "estimate_id": eid}).json()      # order 2
-    second = api_owner.post("/api/jobs", json={**JOB, "estimate_id": eid}).json()     # order 3
-    assert (first["order_no"], second["order_no"]) == (2, 3)
+    # one live order per estimate (spec C.3): a second order from it is refused
+    dup = api_owner.post("/api/jobs", json={**JOB, "estimate_id": eid})
+    assert dup.status_code == 409 and "already order #2" in dup.json()["detail"]
     flag = lambda i: api_owner.get(f"/api/estimates/{i}").json()["converted_order_no"]  # noqa: E731
     assert flag(eid) == 2 and flag(other) is None
     by_id = {e["id"]: e["converted_order_no"] for e in api_owner.get("/api/estimates").json()["items"]}
     assert by_id == {eid: 2, other: None}
-    # deleting the lowest order moves the flag to the next live one, deleting both clears it
+    # deleting the order frees the estimate: a new order takes the flag
     assert api_owner.post(f"/api/jobs/{first['id']}/delete", json={"reason": "dup"}).status_code == 200
-    assert flag(eid) == 3
+    assert flag(eid) is None
+    second = api_owner.post("/api/jobs", json={**JOB, "estimate_id": eid}).json()     # order 3
+    assert second["order_no"] == 3 and flag(eid) == 3
     assert api_owner.post(f"/api/jobs/{second['id']}/delete", json={"reason": "dup"}).status_code == 200
     assert flag(eid) is None
 

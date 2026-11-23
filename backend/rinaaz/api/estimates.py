@@ -1,10 +1,14 @@
-from fastapi import APIRouter
+from datetime import date
 
+from fastapi import APIRouter, Request
+
+from rinaaz import orders
 from rinaaz import services as svc
 from rinaaz.api.deps import DB, Me, assistant_no_owner_fields, guarded
+from rinaaz.api.idempotency import run_idempotent
 from rinaaz.api.payments import Limit, Offset
-from rinaaz.api.schemas import EstimateIn
-from rinaaz.api.serializers import estimates_out
+from rinaaz.api.schemas import ConfirmIn, EstimateIn
+from rinaaz.api.serializers import estimates_out, job_out, payments_out
 from rinaaz.models import Estimate
 
 router = APIRouter()
@@ -38,3 +42,18 @@ def get_estimate(estimate_id: int, user: Me, s: DB):
 @router.get("/estimates/{estimate_id}/order-draft")
 def order_draft(estimate_id: int, user: Me, s: DB):
     return guarded(lambda: svc.order_draft(s, estimate_id))
+
+
+@router.post("/estimates/{estimate_id}/confirm", status_code=201)
+def confirm(estimate_id: int, body: ConfirmIn, request: Request, user: Me, s: DB):
+    """Estimate -> pending order (and an advance, when given), in one transaction. Needs an Idempotency-Key."""
+    def run():
+        job = guarded(lambda: orders.confirm_estimate(s, user, estimate_id, customer_name=body.customer_name,
+                                                      order_date=body.order_date, notes=body.notes))
+        a, made = body.advance, []
+        if a is not None:
+            made = guarded(lambda: svc.add_payment(s, user, customer_id=job.customer_id, job_id=job.id,
+                                                   paid_on=a.paid_on or date.today(), amount_rupees=a.amount_rupees,
+                                                   mode_id=a.mode_id, note=a.note or None, reference=a.reference))
+        return {"order": job_out(s, job, user), "payments": payments_out(s, made)}
+    return run_idempotent(request, s, user, body, run, required=True)

@@ -45,7 +45,7 @@ def test_logout_ends_session(owner):
 
 def test_reference_data(owner):
     r = owner.get("/api/reference").json()
-    assert r["density"] == 8.2 and 2.5 in r["thickness_mm"] and len(r["payment_modes"]) == 3
+    assert r["density"] == 8.2 and 2.5 in r["thickness_mm"] and len(r["payment_modes"]) == 8
 
 
 def test_calc_order_preview_matches_workbook(owner):
