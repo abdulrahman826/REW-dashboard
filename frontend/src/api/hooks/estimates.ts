@@ -1,7 +1,15 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../client';
-import type { EstimateCreate, EstimateOut, EstimateRequest, EstimateResult, Page } from '../types';
-import { invalidateMoney } from './invalidate';
+import type {
+  ConfirmedEstimate,
+  ConfirmEstimateBody,
+  EstimateCreate,
+  EstimateOut,
+  EstimateRequest,
+  EstimateResult,
+  Page,
+} from '../types';
+import { invalidateMoney, type Keyed } from './invalidate';
 
 export interface EstimatesQuery {
   q?: string;
@@ -48,6 +56,16 @@ export function useCreateEstimate() {
   return useMutation({
     mutationFn: (body: EstimateCreate) => api.post<EstimateOut>('/estimates', body),
     // the estimate may have created a customer, and lists of estimates change
+    onSuccess: () => invalidateMoney(queryClient),
+  });
+}
+
+/** Estimate -> pending order, with an optional advance, in one step. Retrying with the same key never writes twice. */
+export function useConfirmEstimate(id: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ body, idempotencyKey }: Keyed<ConfirmEstimateBody>) =>
+      api.post<ConfirmedEstimate>(`/estimates/${id}/confirm`, body, { idempotencyKey }),
     onSuccess: () => invalidateMoney(queryClient),
   });
 }

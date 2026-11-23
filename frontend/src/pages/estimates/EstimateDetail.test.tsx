@@ -66,13 +66,22 @@ describe('EstimateDetail', () => {
     expect(screen.queryByRole('button', { name: /delete|edit/i })).not.toBeInTheDocument();
   });
 
-  it('shows the converted badge, and says a further order can still be created', async () => {
+  it('a converted estimate shows the badge and offers no second order (one live order per estimate)', async () => {
     stubApi({
       'GET /me': { body: session('owner') },
       'GET /estimates/4': { body: estimate({ converted_order_no: 31 }) },
     });
     page();
     expect(await screen.findByText('Converted to order #31')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the order' })).toHaveAttribute('href', '/orders?q=31');
+    expect(screen.queryByRole('link', { name: 'Create order' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirm order' })).not.toBeInTheDocument();
+  });
+
+  it('an estimate without an order offers Confirm order (pending, advance) and Create order (already finished)', async () => {
+    stubApi({ 'GET /me': { body: session('owner') }, 'GET /estimates/4': { body: estimate() } });
+    page();
+    expect(await screen.findByRole('button', { name: 'Confirm order' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Create order' })).toBeInTheDocument();
   });
 

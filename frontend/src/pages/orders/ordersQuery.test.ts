@@ -29,7 +29,7 @@ describe('orders list <-> query string', () => {
 
   it('ignores junk values instead of sending them to the API', () => {
     expect(
-      parse('status=OPEN&kind=x&from=2026-13-40&to=soon&sort=profit&order=up&limit=7&offset=-3'),
+      parse('status=BOGUS&kind=x&from=2026-13-40&to=soon&sort=profit&order=up&limit=7&offset=-3'),
     ).toEqual(DEFAULT_STATE);
     expect(parse('offset=abc')).toEqual(DEFAULT_STATE);
   });

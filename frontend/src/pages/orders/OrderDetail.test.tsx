@@ -21,11 +21,13 @@ const ownerRoutes = (detail = jobDetail()) => ({
   'GET /reference': { body: reference },
   'GET /jobs/5': { body: detail },
   'GET /jobs/5/history': { body: { items: [auditCreate], total: 1 } },
+  'GET /jobs/5/events': { body: { items: [], total: 0 } },
 });
 const assistantRoutes = (detail = jobDetail()) => ({
   'GET /me': { body: session('assistant') },
   'GET /reference': { body: reference },
   'GET /jobs/5': { body: { ...asAssistant(detail), payments: detail.payments } },
+  'GET /jobs/5/events': { body: { items: [], total: 0 } },
 });
 
 describe('order detail', () => {
@@ -169,7 +171,9 @@ describe('order detail', () => {
   it('the slip invents no business name when Settings has none', async () => {
     stubApi({
       ...ownerRoutes(),
-      'GET /reference': { body: { ...reference, business: { name: '', address: '', phone: '', quote_footer: '' } } },
+      'GET /reference': {
+        body: { ...reference, business: { name: '', address: '', phone: '', quote_footer: '' } },
+      },
     });
     page();
     await screen.findByRole('button', { name: 'Print order slip' });

@@ -124,7 +124,10 @@ export interface UserPatch {
 
 // ---------- orders ----------
 export type JobKind = 'cut' | 'extra_cutting';
-export type JobStatus = 'PAID' | 'DUE';
+/** PAID / DUE for a billed order; OPEN while it has no bill yet (pending, in progress) or was cancelled */
+export type JobStatus = 'PAID' | 'DUE' | 'OPEN';
+/** legacy = recorded as a billed order before lifecycle tracking (true production status unknown) */
+export type JobLifecycle = 'legacy' | 'pending' | 'in_progress' | 'completed' | 'cancelled';
 export type RatesSource = 'entered' | 'default';
 
 export interface JobOut {
@@ -153,7 +156,22 @@ export interface JobOut {
   negative_waste: boolean;
   estimate_id: number | null;
   created_at: IsoTimestamp;
+  lifecycle: JobLifecycle;
+  /** the estimate's sell value when the order was confirmed (whole rupees); null on older orders */
+  expected_amount_rupees: number | null;
+  /** money held on an order that has no bill yet */
+  advance_paise: number;
+  confirmed_at: IsoTimestamp | null;
+  started_at: IsoTimestamp | null;
+  completed_at: IsoTimestamp | null;
+  cancelled_at: IsoTimestamp | null;
+  cancel_reason: string | null;
+  final_weight_kg: number | null;
+  final_price_per_kg: number | null;
+  dim_v: number;
   // owner only
+  bill_adjustment_rupees?: number | null;
+  bill_note?: string | null;
   sheet_cost_per_kg?: number | null;
   scrap_per_kg?: number | null;
   sheet_cost?: number | null;
@@ -215,11 +233,36 @@ export interface JobsQuery extends PageParams {
   customer_id?: number;
   kind?: JobKind;
   rates_source?: RatesSource;
+  lifecycle?: JobLifecycle;
   sort?: 'order_date' | 'order_no' | 'amount';
   order?: 'asc' | 'desc';
 }
 export interface ReasonBody {
   reason: string;
+}
+/** `POST /jobs/{id}/complete`: the final bill is set from the actual finished weight. */
+export interface CompleteOrderBody {
+  final_weight_kg: number | string;
+  /** omitted: the order's own price */
+  final_price_per_kg?: number | string;
+  /** owner only; negative = discount; needs `bill_note` */
+  bill_adjustment_rupees?: number;
+  bill_note?: string | null;
+  completed_on?: IsoDate;
+}
+/** `POST /jobs/{id}/cancel` (owner): the advances become customer credit. */
+export interface CancelledOrder extends JobOut {
+  advance_to_credit_paise: number;
+}
+/** `GET /jobs/{id}/events`: an order's life, oldest first. */
+export interface JobEvent {
+  id: number;
+  at: IsoTimestamp;
+  user: string | null;
+  kind: 'confirmed' | 'status' | 'bill_changed' | 'spec_change' | 'note' | 'cancelled';
+  from_status: JobLifecycle | null;
+  to_status: JobLifecycle | null;
+  details: Record<string, unknown> | null;
 }
 /** `GET /jobs/{id}/history` (owner): audit rows of one order, newest first. */
 export type JobHistory = Page<AuditItem>;
@@ -242,6 +285,10 @@ export interface PaymentOut {
   mode_id: number | null;
   mode: string | null;
   note: string | null;
+  /** UPI / UTR / cheque / transaction number */
+  reference: string | null;
+  /** fixed when recorded: advance (before the bill), part, final (settled the bill) or credit */
+  purpose: 'advance' | 'part' | 'final' | 'credit';
   voided: boolean;
   void_reason: string | null;
   created_at: IsoTimestamp;
@@ -254,6 +301,70 @@ export interface PaymentCreate {
   mode_id?: number | null;
   job_id?: number | null;
   note?: string | null;
+  reference?: string | null;
+}
+/** `POST /estimates/{id}/confirm` */
+export interface ConfirmEstimateBody {
+  /** only needed when the estimate has no customer */
+  customer_name?: string;
+  order_date?: IsoDate;
+  notes?: string | null;
+  advance?: {
+    amount_rupees: number;
+    paid_on?: IsoDate;
+    mode_id?: number | null;
+    reference?: string | null;
+    note?: string | null;
+  };
+}
+export interface ConfirmedEstimate {
+  order: JobOut;
+  payments: PaymentOut[];
+}
+/** `POST /customers/{id}/refunds` (owner): a real payout of credit, cash out. */
+export interface RefundCreate {
+  amount_rupees: number;
+  reason: string;
+  refunded_on?: IsoDate;
+  mode_id?: number | null;
+  reference?: string | null;
+  origin_job_id?: number | null;
+}
+/** `POST /customers/{id}/forfeitures` (owner): the credit becomes the shop's income. Reason required. */
+export interface ForfeitCreate {
+  amount_rupees: number;
+  reason: string;
+  decided_on?: IsoDate;
+  origin_job_id?: number | null;
+}
+export interface RefundOut {
+  id: number;
+  customer_id: number;
+  origin_job_id: number | null;
+  refunded_on: IsoDate;
+  amount_paise: number;
+  mode_id: number | null;
+  mode: string | null;
+  reference: string | null;
+  reason: string;
+  voided: boolean;
+  void_reason: string | null;
+  created_at: IsoTimestamp;
+}
+export interface ForfeitureOut {
+  id: number;
+  customer_id: number;
+  origin_job_id: number | null;
+  decided_on: IsoDate;
+  amount_paise: number;
+  reason: string;
+  voided: boolean;
+  void_reason: string | null;
+  created_at: IsoTimestamp;
+}
+export interface CreditMoves {
+  refunds: RefundOut[];
+  forfeitures: ForfeitureOut[];
 }
 export interface PaymentCreated {
   payments: PaymentOut[];
@@ -321,7 +432,10 @@ export interface CustomerDetail {
   invoiced_paise: number;
   collected_paise: number;
   outstanding_paise: number;
+  /** unlinked payments minus refunds and forfeitures */
   credit_paise: number;
+  refunded_paise: number;
+  forfeited_paise: number;
   open_orders: JobOut[];
   recent_orders: JobOut[];
   payments: PaymentOut[];
@@ -481,6 +595,10 @@ export interface ReportSummary {
   income_paise: number;
   paid_paise: number;
   due_paise: number;
+  /** refunds paid out of customer credit in the period (cash out, never revenue) */
+  refunded_paise: number;
+  /** credit the owner decided to keep in the period (other income) */
+  forfeited_paise: number;
 }
 export type Granularity = 'day' | 'week' | 'month';
 export interface ReportSeriesRow {

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import { useEstimate } from '../../api/hooks/estimates';
@@ -8,6 +8,7 @@ import { ErrorState } from '../../components/ErrorState';
 import { PageHeader } from '../../components/PageHeader';
 import { Spinner } from '../../components/Spinner';
 import { formatKg, formatRupees } from '../../lib/format';
+import { ConfirmOrderDialog } from './ConfirmOrderDialog';
 import NotFound from '../NotFound';
 import { estimateDate, plain, sizeText } from './estimateFormat';
 import { fractionToPercent } from './estimateModel';
@@ -46,6 +47,7 @@ export default function EstimateDetail() {
 function Detail({ e }: { e: EstimateOut }) {
   const { inputs: i, results: r } = e;
   const ownerInputs = i.sheet_cost_per_kg !== undefined || i.density !== undefined;
+  const [confirming, setConfirming] = useState(false);
   return (
     <>
       <PageHeader
@@ -57,9 +59,20 @@ function Detail({ e }: { e: EstimateOut }) {
         }
         actions={
           <>
-            <Link to={`/orders/new?estimate=${e.id}`} className="btn btn-primary">
-              Create order
-            </Link>
+            {e.converted_order_no == null ? (
+              <>
+                <button type="button" className="btn btn-primary" onClick={() => setConfirming(true)}>
+                  Confirm order
+                </button>
+                <Link
+                  to={`/orders/new?estimate=${e.id}`}
+                  className="btn"
+                  title="For work that is already finished and weighed: records the bill at once"
+                >
+                  Create order
+                </Link>
+              </>
+            ) : null}
             <Link to={`/print/quote/${e.id}`} className="btn">
               Print quotation
             </Link>
@@ -70,7 +83,8 @@ function Detail({ e }: { e: EstimateOut }) {
       {e.converted_order_no != null ? (
         <div className="banner banner-info spaced" role="status">
           <Badge tone="ok">Converted to order #{e.converted_order_no}</Badge>
-          <span>Create order starts another order from the same inputs.</span>
+          <Link to={`/orders?q=${e.converted_order_no}`}>Open the order</Link>
+          <span>An estimate has one live order. Cancel or delete that order to use the estimate again.</span>
         </div>
       ) : null}
 
@@ -134,6 +148,12 @@ function Detail({ e }: { e: EstimateOut }) {
         <h2>Note</h2>
         {e.note ? <p className="note-text">{e.note}</p> : <p className="muted">No note.</p>}
       </section>
+
+      <ConfirmOrderDialog
+        open={confirming}
+        estimate={{ id: e.id, customer: e.customer, sellValue: Number(r.sell_value) }}
+        onClose={() => setConfirming(false)}
+      />
     </>
   );
 }

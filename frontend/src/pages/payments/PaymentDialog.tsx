@@ -16,7 +16,10 @@ import { formatDate, formatRupees } from '../../lib/format';
 export interface PaymentTargetOrder {
   id: number;
   order_no: number;
+  /** what it still owes; for an order with no bill yet, how much more advance it can hold */
   due_paise: number;
+  /** no bill yet: the money is an advance held on the order */
+  advance?: boolean;
   payment_mode_id?: number | null;
 }
 interface Props {
@@ -27,13 +30,14 @@ interface Props {
   onClose: () => void;
 }
 
-type FieldKey = 'amount' | 'date' | 'note' | 'mode';
+type FieldKey = 'amount' | 'date' | 'note' | 'mode' | 'reference';
 const MAX_RUPEES = 100_000_000;
 const SERVER_FIELDS: Record<string, FieldKey> = {
   amount_rupees: 'amount',
   paid_on: 'date',
   note: 'note',
   mode_id: 'mode',
+  reference: 'reference',
 };
 
 /** Records one payment and then shows what the API did with it: payments created and any credit created. */
@@ -50,6 +54,7 @@ function PaymentBody({ customer, job, onClose }: Omit<Props, 'open'>) {
   const [date, setDate] = useState(todayISO());
   const [modeId, setModeId] = useState(job?.payment_mode_id ? String(job.payment_mode_id) : '');
   const [note, setNote] = useState('');
+  const [ref, setRef] = useState('');
   const [target, setTarget] = useState<'order' | 'oldest'>(job ? 'order' : 'oldest');
   const [submitted, setSubmitted] = useState(false);
   const [result, setResult] = useState<PaymentCreated | null>(null);
@@ -64,6 +69,7 @@ function PaymentBody({ customer, job, onClose }: Omit<Props, 'open'>) {
   else if (rupees > MAX_RUPEES) problems.amount = `Amount can be at most ${formatRupees(MAX_RUPEES)}`;
   if (!isISODate(date)) problems.date = 'Enter a valid date';
   if (note.length > 500) problems.note = 'Note can be at most 500 characters';
+  if (ref.length > 80) problems.reference = 'Reference can be at most 80 characters';
   const error = (key: FieldKey) => serverErrors[key] ?? (submitted ? problems[key] : undefined);
 
   const exceedsDue = target === 'order' && job != null && amount !== '' && rupees * 100 > job.due_paise;
@@ -81,6 +87,7 @@ function PaymentBody({ customer, job, onClose }: Omit<Props, 'open'>) {
       mode_id: modeId ? Number(modeId) : null,
       job_id: target === 'order' && job ? job.id : null,
       note: note.trim() || null,
+      reference: ref.trim() || null,
     };
     create.mutate(
       { body, idempotencyKey: idem.keyFor(body) },
@@ -164,7 +171,7 @@ function PaymentBody({ customer, job, onClose }: Omit<Props, 'open'>) {
     <Modal
       key="form"
       open
-      title={job ? `Add payment - order #${job.order_no}` : 'Add payment'}
+      title={job ? `${job.advance ? 'Add advance' : 'Add payment'} - order #${job.order_no}` : 'Add payment'}
       onClose={onClose}
       footer={
         <>
@@ -196,7 +203,8 @@ function PaymentBody({ customer, job, onClose }: Omit<Props, 'open'>) {
                 checked={target === 'order'}
                 onChange={() => setTarget('order')}
               />
-              This order (#{job.order_no}, due {formatRupees(job.due_paise, 'paise')})
+              This order (#{job.order_no}, {job.advance ? 'room for an advance of' : 'due'}{' '}
+              {formatRupees(job.due_paise, 'paise')})
             </label>
             <label>
               <input
@@ -261,6 +269,18 @@ function PaymentBody({ customer, job, onClose }: Omit<Props, 'open'>) {
             )}
           </FormField>
         </div>
+        <FormField label="Reference (UPI / UTR / cheque no., optional)" error={error('reference')}>
+          {(p) => (
+            <input
+              {...p}
+              className="control"
+              type="text"
+              maxLength={80}
+              value={ref}
+              onChange={(e) => setRef(e.target.value)}
+            />
+          )}
+        </FormField>
         <FormField label="Note (optional)" error={error('note')}>
           {(p) => (
             <input

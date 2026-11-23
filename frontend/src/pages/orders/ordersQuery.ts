@@ -48,7 +48,7 @@ export function parseOrdersSearch(sp: URLSearchParams, isOwner: boolean): Orders
   const to = sp.get('to') ?? '';
   return {
     q: sp.get('q') ?? '',
-    status: status === 'PAID' || status === 'DUE' ? status : '',
+    status: status === 'PAID' || status === 'DUE' || status === 'OPEN' ? status : '',
     kind: kind === 'cut' || kind === 'extra_cutting' ? kind : '',
     from: isISODate(from) ? from : '',
     to: isISODate(to) ? to : '',

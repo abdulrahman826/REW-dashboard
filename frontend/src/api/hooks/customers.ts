@@ -8,11 +8,17 @@ import type {
   CustomerListItem,
   CustomerPatch,
   CustomerPatched,
+  CreditMoves,
+  ForfeitCreate,
+  ForfeitureOut,
   MergeResult,
   Page,
   PageParams,
+  ReasonBody,
+  RefundCreate,
+  RefundOut,
 } from '../types';
-import { invalidateMoney } from './invalidate';
+import { invalidateMoney, type Keyed } from './invalidate';
 
 /** Customer autocomplete: `GET /customers?q=` (an empty q lists the first few by name). */
 export function useCustomerSearch(q: string, enabled = true, limit = 8) {
@@ -79,6 +85,47 @@ export function useApplyCredit() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (customerId: number) => api.post<ApplyCreditResult>(`/customers/${customerId}/apply-credit`),
+    onSuccess: () => invalidateMoney(queryClient),
+  });
+}
+
+// ---------- customer credit that leaves or is kept (owner only) ----------
+
+export function useCreditMoves(customerId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ['customers', 'credit-moves', customerId],
+    queryFn: () => api.get<CreditMoves>(`/customers/${customerId}/credit-moves`),
+    enabled,
+  });
+}
+
+/** A real payout of credit: cash out. */
+export function useRefundCredit(customerId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ body, idempotencyKey }: Keyed<RefundCreate>) =>
+      api.post<RefundOut>(`/customers/${customerId}/refunds`, body, { idempotencyKey }),
+    onSuccess: () => invalidateMoney(queryClient),
+  });
+}
+
+/** The owner keeps the credit as income. A reason is required. */
+export function useForfeitCredit(customerId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ body, idempotencyKey }: Keyed<ForfeitCreate>) =>
+      api.post<ForfeitureOut>(`/customers/${customerId}/forfeitures`, body, { idempotencyKey }),
+    onSuccess: () => invalidateMoney(queryClient),
+  });
+}
+
+export function useVoidCreditMove(kind: 'refund' | 'forfeiture') {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: number } & ReasonBody) =>
+      api.post<RefundOut | ForfeitureOut>(`/${kind === 'refund' ? 'refunds' : 'forfeitures'}/${id}/void`, {
+        reason,
+      }),
     onSuccess: () => invalidateMoney(queryClient),
   });
 }

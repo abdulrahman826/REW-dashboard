@@ -4,6 +4,7 @@ import { useOrders } from '../../api/hooks/orders';
 import type { JobOut } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { Badge } from '../../components/Badge';
+import { statusChip } from './lifecycle';
 import { EmptyState } from '../../components/EmptyState';
 import { ExportButton } from '../../components/ExportButton';
 import { ErrorState } from '../../components/ErrorState';
@@ -114,7 +115,10 @@ export default function OrdersList() {
     {
       key: 'status',
       header: 'Status',
-      render: (j) => <Badge tone={j.status === 'PAID' ? 'ok' : 'warn'}>{j.status}</Badge>,
+      render: (j) => {
+        const chip = statusChip(j);
+        return <Badge tone={chip.tone}>{chip.text}</Badge>;
+      },
     },
     ...(isOwner
       ? [
@@ -161,11 +165,12 @@ export default function OrdersList() {
             <Select
               id="orders-status"
               value={state.status}
-              onChange={(v) => update({ status: v === 'PAID' || v === 'DUE' ? v : '' })}
+              onChange={(v) => update({ status: v === 'PAID' || v === 'DUE' || v === 'OPEN' ? v : '' })}
               placeholder="All"
               options={[
                 { value: 'PAID', label: 'Paid' },
                 { value: 'DUE', label: 'Due' },
+                { value: 'OPEN', label: 'Not billed yet' },
               ]}
             />
           </div>

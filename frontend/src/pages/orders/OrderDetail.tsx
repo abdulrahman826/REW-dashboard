@@ -1,6 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useDeleteOrder, useOrder, useOrderHistory } from '../../api/hooks/orders';
+import {
+  useCancelOrder,
+  useDeleteOrder,
+  useMarkCompleted,
+  useOrder,
+  useOrderHistory,
+  useStartOrder,
+} from '../../api/hooks/orders';
 import { useReference } from '../../api/hooks/reference';
 import { ApiError } from '../../api/client';
 import type { AuditItem, JobDetail, PaymentOut } from '../../api/types';
@@ -19,8 +26,17 @@ import NotFound from '../NotFound';
 import { PaymentDialog } from '../payments/PaymentDialog';
 import { PaymentsTable } from '../payments/PaymentsTable';
 import { VoidPaymentDialog } from '../payments/VoidPaymentDialog';
+import { CompleteOrderDialog } from './CompleteOrderDialog';
+import { advanceRoomPaise, isBilled, isOpenOrder, LIFECYCLE_LABEL, statusChip } from './lifecycle';
+import { OrderProgress } from './OrderProgress';
 
-const ACTION_LABEL: Record<string, string> = { create: 'Created', update: 'Edited', delete: 'Deleted' };
+const ACTION_LABEL: Record<string, string> = {
+  create: 'Created',
+  update: 'Edited',
+  delete: 'Deleted',
+  status: 'Status changed',
+  detach: 'Moved to credit',
+};
 
 function value(v: unknown): string {
   if (v === null || v === undefined || v === '') return '-';
@@ -51,6 +67,11 @@ function OrderView({ orderId }: { orderId: number }) {
   const reference = useReference();
   const history = useOrderHistory(orderId, isOwner);
   const remove = useDeleteOrder(orderId);
+  const start = useStartOrder(orderId);
+  const cancel = useCancelOrder(orderId);
+  const markDone = useMarkCompleted(orderId);
+  const [completing, setCompleting] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [paying, setPaying] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [voiding, setVoiding] = useState<PaymentOut | null>(null);
@@ -82,6 +103,9 @@ function OrderView({ orderId }: { orderId: number }) {
 
   const job: JobDetail = order.data;
   const extra = job.kind === 'extra_cutting';
+  const billed = isBilled(job);
+  const open = isOpenOrder(job);
+  const chip = statusChip(job);
   const business = reference.data?.business;
   const modeName =
     job.payment_mode_id == null
@@ -107,12 +131,57 @@ function OrderView({ orderId }: { orderId: number }) {
         }
         actions={
           <>
-            <Link to={`/orders/${job.id}/edit`} className="btn">
-              Edit
-            </Link>
-            <button type="button" className="btn btn-primary" onClick={() => setPaying(true)}>
-              Add payment
-            </button>
+            {job.lifecycle === 'pending' ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={start.isPending}
+                onClick={() =>
+                  start.mutate(undefined, {
+                    onSuccess: () => toast.success(`Order #${job.order_no} started`),
+                    onError: (e) => toast.error(errorMessage(e)),
+                  })
+                }
+              >
+                Start work
+              </button>
+            ) : null}
+            {job.lifecycle === 'in_progress' ? (
+              <button type="button" className="btn btn-primary" onClick={() => setCompleting(true)}>
+                Complete and bill
+              </button>
+            ) : null}
+            {billed ? (
+              <Link to={`/orders/${job.id}/edit`} className="btn">
+                Edit
+              </Link>
+            ) : null}
+            {job.lifecycle !== 'cancelled' ? (
+              <button type="button" className="btn btn-primary" onClick={() => setPaying(true)}>
+                {open ? 'Add advance' : 'Add payment'}
+              </button>
+            ) : null}
+            {isOwner && job.lifecycle === 'legacy' ? (
+              <button
+                type="button"
+                className="btn"
+                disabled={markDone.isPending}
+                title="Nothing about the bill or payments changes; only the status"
+                onClick={() =>
+                  markDone.mutate(undefined, {
+                    onSuccess: () => toast.success(`Order #${job.order_no} marked completed`),
+                    onError: (e) => toast.error(errorMessage(e)),
+                  })
+                }
+              >
+                Mark completed
+              </button>
+            ) : null}
+            {isOwner && open ? (
+              <button type="button" className="btn" onClick={() => setCancelling(true)}>
+                Cancel order
+              </button>
+            ) : null}
             <PrintButton label="Print order slip" />
             {isOwner ? (
               <button type="button" className="btn btn-danger" onClick={() => setDeleting(true)}>
@@ -128,12 +197,23 @@ function OrderView({ orderId }: { orderId: number }) {
           <h2>Order</h2>
           <dl className="details">
             <Row label="Status">
-              <Badge tone={job.status === 'PAID' ? 'ok' : 'warn'}>{job.status}</Badge>
+              <Badge tone={chip.tone}>{chip.text}</Badge>
               {isOwner && job.rates_source === 'default' ? (
                 <>
                   {' '}
                   <Badge tone="warn">DEFAULT RATES</Badge>
                 </>
+              ) : null}
+            </Row>
+            <Row label="Progress">
+              {LIFECYCLE_LABEL[job.lifecycle]}
+              {job.lifecycle === 'legacy' ? (
+                <div className="hint">
+                  Recorded before progress was tracked: when, or whether, the work was finished is not known.
+                </div>
+              ) : null}
+              {job.lifecycle === 'cancelled' && job.cancel_reason ? (
+                <div className="hint">Cancelled: {job.cancel_reason}</div>
               ) : null}
             </Row>
             <Row label="Customer">{job.customer}</Row>
@@ -146,7 +226,9 @@ function OrderView({ orderId }: { orderId: number }) {
                 </Row>
                 <Row label="Thickness">{job.thickness_mm} mm</Row>
                 <Row label="Pieces">{job.pieces}</Row>
-                <Row label="Measured weight">{job.weight_kg != null ? formatKg(job.weight_kg) : '-'}</Row>
+                <Row label={billed ? 'Measured weight' : 'Finished weight'}>
+                  {job.weight_kg != null ? formatKg(job.weight_kg) : 'Entered when the order is completed'}
+                </Row>
                 <Row label="Price per kg">
                   {job.price_per_kg != null ? formatRupees(job.price_per_kg) : '-'}
                 </Row>
@@ -165,37 +247,54 @@ function OrderView({ orderId }: { orderId: number }) {
 
         <section className="card" aria-label="Calculation">
           <h2>{extra ? 'Amount' : 'Calculation'}</h2>
-          <dl className="details">
-            {!extra ? (
-              <>
-                <Row label="Sheet weight">
-                  {job.sheet_weight_kg != null ? formatKg(job.sheet_weight_kg) : '-'}
-                </Row>
-                <Row label="Waste">
-                  {job.waste_kg != null ? formatKg(job.waste_kg) : '-'}
-                  {job.negative_waste ? (
-                    <>
-                      {' '}
-                      <Badge tone="warn">NEGATIVE WASTE</Badge>
-                      <div className="hint">
-                        The measured weight is more than the sheet weight - check the size and weight.
-                      </div>
-                    </>
-                  ) : null}
-                </Row>
-              </>
-            ) : null}
-            <Row label="Amount (rounded to whole rupees)">
-              <Money rupees={job.amount_rupees} />
-            </Row>
-            <Row label="Paid">
-              <Money paise={job.paid_paise} />
-            </Row>
-            <Row label="Due">
-              <Money paise={job.due_paise} />
-            </Row>
-          </dl>
-          {isOwner ? (
+          {!billed ? (
+            <dl className="details">
+              <Row label="Expected from the estimate">
+                {job.expected_amount_rupees != null ? <Money rupees={job.expected_amount_rupees} /> : '-'}
+              </Row>
+              <Row label="Advance held">
+                <Money paise={job.paid_paise} />
+              </Row>
+              <Row label="Bill">
+                {job.lifecycle === 'cancelled'
+                  ? 'None - the order was cancelled'
+                  : 'Not billed yet: set when the order is completed'}
+              </Row>
+            </dl>
+          ) : null}
+          {billed ? (
+            <dl className="details">
+              {!extra ? (
+                <>
+                  <Row label="Sheet weight">
+                    {job.sheet_weight_kg != null ? formatKg(job.sheet_weight_kg) : '-'}
+                  </Row>
+                  <Row label="Waste">
+                    {job.waste_kg != null ? formatKg(job.waste_kg) : '-'}
+                    {job.negative_waste ? (
+                      <>
+                        {' '}
+                        <Badge tone="warn">NEGATIVE WASTE</Badge>
+                        <div className="hint">
+                          The measured weight is more than the sheet weight - check the size and weight.
+                        </div>
+                      </>
+                    ) : null}
+                  </Row>
+                </>
+              ) : null}
+              <Row label="Amount (rounded to whole rupees)">
+                <Money rupees={job.amount_rupees} />
+              </Row>
+              <Row label="Paid">
+                <Money paise={job.paid_paise} />
+              </Row>
+              <Row label="Due">
+                <Money paise={job.due_paise} />
+              </Row>
+            </dl>
+          ) : null}
+          {isOwner && billed ? (
             <div className="no-print owner-block" aria-label="Cost and margin (owner only)">
               <h3>Cost and margin (owner only)</h3>
               <dl className="details">
@@ -254,6 +353,11 @@ function OrderView({ orderId }: { orderId: number }) {
           />
         </section>
 
+        <section className="card no-print" aria-label="Progress">
+          <h2>Progress</h2>
+          <OrderProgress orderId={job.id} />
+        </section>
+
         {isOwner ? (
           <section className="card no-print" aria-label="History">
             <h2>History</h2>
@@ -284,7 +388,8 @@ function OrderView({ orderId }: { orderId: number }) {
         job={{
           id: job.id,
           order_no: job.order_no,
-          due_paise: job.due_paise,
+          due_paise: open ? advanceRoomPaise(job) : job.due_paise,
+          advance: open,
           payment_mode_id: job.payment_mode_id,
         }}
         onClose={() => setPaying(false)}
@@ -321,6 +426,44 @@ function OrderView({ orderId }: { orderId: number }) {
       </ConfirmDialog>
 
       <VoidPaymentDialog payment={voiding} onClose={() => setVoiding(null)} />
+
+      <CompleteOrderDialog
+        job={completing ? job : null}
+        isOwner={isOwner}
+        onClose={() => setCompleting(false)}
+      />
+
+      <ConfirmDialog
+        open={cancelling}
+        danger
+        title={`Cancel order #${job.order_no}`}
+        confirmLabel="Cancel order"
+        reasonLabel="Reason for cancelling"
+        busy={cancel.isPending}
+        onCancel={() => setCancelling(false)}
+        onConfirm={(reason) =>
+          cancel.mutate(
+            { reason },
+            {
+              onSuccess: () => {
+                toast.success(`Order #${job.order_no} cancelled`);
+                setCancelling(false);
+              },
+              onError: (e) => toast.error(errorMessage(e)),
+            },
+          )
+        }
+      >
+        {job.paid_paise > 0 ? (
+          <p>
+            The advance of <strong>{formatRupees(job.paid_paise, 'paise')}</strong> is not lost and is not
+            income: it becomes customer credit for {job.customer}. You can then refund it, apply it to another
+            order, or - only as your own decision, with a reason - keep it.
+          </p>
+        ) : (
+          <p>No advance was received, so no customer credit is created.</p>
+        )}
+      </ConfirmDialog>
     </>
   );
 }

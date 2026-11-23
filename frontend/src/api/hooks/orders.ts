@@ -3,9 +3,12 @@ import { api } from '../client';
 import type {
   CalcOrderRequest,
   CalcOrderResult,
+  CancelledOrder,
+  CompleteOrderBody,
   ExtraJobCreate,
   JobCreate,
   JobDetail,
+  JobEvent,
   JobHistory,
   JobOut,
   JobPatch,
@@ -14,6 +17,7 @@ import type {
   Ok,
   OrderDraft,
   Page,
+  ReasonBody,
 } from '../types';
 import { invalidateMoney, type Keyed } from './invalidate';
 
@@ -111,6 +115,52 @@ export function useDeleteOrder(id: number) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (reason: string) => api.post<Ok>(`/jobs/${id}/delete`, { reason }),
+    onSuccess: () => invalidateMoney(queryClient),
+  });
+}
+
+// ---------- lifecycle: confirm (on the estimate) -> start -> complete, or cancel ----------
+
+/** An order's life, oldest first (confirmed, started, completed, cancelled, specification and bill changes). */
+export function useOrderEvents(id: number) {
+  return useQuery({
+    queryKey: ['orders', 'events', id],
+    queryFn: () => api.get<{ items: JobEvent[]; total: number }>(`/jobs/${id}/events`),
+  });
+}
+
+export function useStartOrder(id: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post<JobOut>(`/jobs/${id}/start`),
+    onSuccess: () => invalidateMoney(queryClient),
+  });
+}
+
+/** Sets the final bill from the actual finished weight. Advances stay linked; cash above a lower bill becomes credit. */
+export function useCompleteOrder(id: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CompleteOrderBody) => api.post<JobOut>(`/jobs/${id}/complete`, body),
+    onSuccess: () => invalidateMoney(queryClient),
+  });
+}
+
+/** Owner only. Advances become customer credit; nothing is refunded and nothing becomes income. */
+export function useCancelOrder(id: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ReasonBody) => api.post<CancelledOrder>(`/jobs/${id}/cancel`, body),
+    onSuccess: () => invalidateMoney(queryClient),
+  });
+}
+
+/** Owner only: an order recorded before tracking is marked completed (nothing about its bill changes). */
+export function useMarkCompleted(id: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (completedOn?: string) =>
+      api.post<JobOut>(`/jobs/${id}/mark-completed`, completedOn ? { completed_on: completedOn } : {}),
     onSuccess: () => invalidateMoney(queryClient),
   });
 }

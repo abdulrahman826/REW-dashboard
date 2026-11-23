@@ -17,6 +17,7 @@ import { downloadFile } from '../../lib/download';
 import { formatDate } from '../../lib/format';
 import NotFound from '../NotFound';
 import { ApplyCreditDialog, canApplyCredit } from '../payments/ApplyCreditDialog';
+import { statusChip } from '../orders/lifecycle';
 import { PaymentDialog } from '../payments/PaymentDialog';
 import { PaymentsTable } from '../payments/PaymentsTable';
 import { VoidPaymentDialog } from '../payments/VoidPaymentDialog';
@@ -27,6 +28,8 @@ import {
   validateContact,
   type ContactErrors,
 } from './customerModel';
+import { CreditMoveDialog, type CreditMoveKind } from './CreditMoveDialog';
+import { CreditMoves } from './CreditMoves';
 import { MergeDialog } from './MergeDialog';
 
 /** what the merge sends along in the navigation state, so the kept customer's page can show it */
@@ -60,7 +63,10 @@ const orderColumns: Column<JobOut>[] = [
   {
     key: 'status',
     header: 'Status',
-    render: (j) => <Badge tone={j.status === 'PAID' ? 'ok' : 'warn'}>{j.status}</Badge>,
+    render: (j) => {
+      const chip = statusChip(j);
+      return <Badge tone={chip.tone}>{chip.text}</Badge>;
+    },
   },
 ];
 
@@ -72,6 +78,7 @@ function CustomerView({ customerId }: { customerId: number }) {
   const customer = useCustomer(customerId);
   const [paying, setPaying] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [creditMove, setCreditMove] = useState<CreditMoveKind | null>(null);
   const [merging, setMerging] = useState<string | null>(null);
   const [voiding, setVoiding] = useState<CustomerDetailData['payments'][number] | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -142,6 +149,16 @@ function CustomerView({ customerId }: { customerId: number }) {
                   <button type="button" className="btn" onClick={exportStatement} disabled={exporting}>
                     {exporting ? 'Preparing...' : 'Export Excel statement'}
                   </button>
+                  {c.credit_paise > 0 ? (
+                    <>
+                      <button type="button" className="btn" onClick={() => setCreditMove('refund')}>
+                        Refund credit
+                      </button>
+                      <button type="button" className="btn" onClick={() => setCreditMove('forfeit')}>
+                        Keep credit as income
+                      </button>
+                    </>
+                  ) : null}
                   <button type="button" className="btn" onClick={() => setMerging('')}>
                     Merge
                   </button>
@@ -199,6 +216,22 @@ function CustomerView({ customerId }: { customerId: number }) {
             <dd>
               <Money paise={c.credit_paise} />
             </dd>
+            {c.refunded_paise > 0 ? (
+              <>
+                <dt>Refunded</dt>
+                <dd>
+                  <Money paise={c.refunded_paise} />
+                </dd>
+              </>
+            ) : null}
+            {c.forfeited_paise > 0 ? (
+              <>
+                <dt>Kept as income</dt>
+                <dd>
+                  <Money paise={c.forfeited_paise} />
+                </dd>
+              </>
+            ) : null}
           </dl>
           <p className="muted">
             Outstanding is what is still owed on orders. Credit is money received that is not yet on any
@@ -248,6 +281,9 @@ function CustomerView({ customerId }: { customerId: number }) {
         ) : null}
       </section>
 
+      {isOwner && !merged ? <CreditMoves customerId={c.id} /> : null}
+
+      <CreditMoveDialog kind={creditMove} customer={c} onClose={() => setCreditMove(null)} />
       <PaymentDialog open={paying} customer={{ id: c.id, name: c.name }} onClose={() => setPaying(false)} />
       <ApplyCreditDialog customer={applying ? c : null} onClose={() => setApplying(false)} />
       <VoidPaymentDialog payment={voiding} onClose={() => setVoiding(null)} />

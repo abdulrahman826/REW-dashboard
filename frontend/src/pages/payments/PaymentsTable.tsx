@@ -5,6 +5,13 @@ import { Money } from '../../components/Money';
 import { Table, type Column } from '../../components/Table';
 import { formatDate } from '../../lib/format';
 
+const PURPOSE_LABEL: Record<PaymentOut['purpose'], string> = {
+  advance: 'Advance',
+  part: 'Payment',
+  final: 'Final payment',
+  credit: 'Credit',
+};
+
 interface Props {
   payments: PaymentOut[];
   caption: string;
@@ -75,6 +82,16 @@ export function PaymentsTable({
       ),
     },
     { key: 'mode', header: 'Mode', render: (p) => <span className={strike(p)}>{p.mode ?? '-'}</span> },
+    {
+      key: 'reference',
+      header: 'Reference',
+      render: (p) => <span className={strike(p)}>{p.reference ?? ''}</span>,
+    },
+    {
+      key: 'purpose',
+      header: 'Type',
+      render: (p) => <span className={strike(p)}>{PURPOSE_LABEL[p.purpose]}</span>,
+    },
     { key: 'note', header: 'Note', render: (p) => <span className={strike(p)}>{p.note ?? ''}</span> },
     { key: 'by', header: 'Recorded by', render: (p) => p.created_by ?? '-' },
     {
