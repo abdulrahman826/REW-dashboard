@@ -101,3 +101,17 @@ These follow `docs/DECISIONS.md` and may change when the owner confirms them:
 - **Scrap** counts as income only when you record an actual sale (date, kg, rupees) under Scrap sales (D-21). Scrap not yet sold is shown separately as an estimate and never as profit.
 - **Business header** on quotations, statements and order slips comes only from Settings > Business (D-22); nothing is filled in for you, and fields you leave empty are simply not printed.
 - Density 8.2, loss share 30 %, sheet cost and scrap price are the owner's inputs; the measured weight, not the estimate, is what the bill uses.
+
+## 14. Orders that are not finished yet: confirm, advance, complete, cancel
+
+Use this when the customer agrees to an estimate but the work is not done. (Section 1 is still the way to record a finished, weighed order.)
+
+1. Open the estimate > **Confirm order**. Optionally enter an **advance** (whole rupees, date, mode, reference such as the UPI or cheque number). The order is created as **Pending**. Nothing is billed, nothing is owed and it does not appear in dues or in the order totals yet; the advance is held on the order.
+2. When work starts: open the order > **Start work** (In progress).
+3. When the pieces are finished and weighed: **Complete and bill**. Enter the **actual finished weight**; the bill is that weight times the price per kg, rounded to whole rupees. The advance stays on the order, so only the rest is due. If the advance is more than the bill, the extra becomes customer credit. [O] may add a **bill adjustment** (a discount is negative) and must say why.
+4. Record the remaining payment as usual (section 2); the order becomes PAID.
+5. If the customer withdraws: [O] opens the order > **Cancel order** with a reason. The advance is **not lost and not income**: it becomes customer credit.
+6. [O] Customer page, when there is credit: **Refund credit** records money actually paid back (cash out). **Keep credit as income** is the owner's own decision, needs a reason, and is the only way credit becomes income. Both can be voided with a reason.
+7. Orders recorded before this feature show **Recorded before tracking**: nobody knows if or when the work finished. [O] can mark one **Completed** (nothing about its bill changes).
+
+The order page's **Progress** list shows who did each step and when. Payments show a **Reference** and a **Type** (Advance, Payment, Final payment, Credit).

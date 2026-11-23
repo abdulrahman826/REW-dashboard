@@ -91,3 +91,21 @@ Run on the development PC with temporary databases only. The installed copy in `
 **Operations drills** (run after the owner approved them, each in its own temporary home with a free port; the temporary scheduled tasks were removed afterwards and nothing was left running): `Test-BackupRestore` PASS (includes restore, `update.ps1` with its roll-back, diagnose redaction, the nightly backup task), `Test-Lifecycle` PASS, `Test-CrashRecovery` PASS on the second run (task relaunched a killed server in 17 s). The first crash-recovery run failed only the 'recovered within 120 s' check because the PC went to sleep during that wait (the run lasted from 22:59 to the next afternoon); the rerun was clean.
 
 **Not covered by any drill yet:** `update.ps1` upgrading a real schema-3 installation (the drill's database is already at the current schema, so `migrate --yes` reports nothing to do); that path is covered by the unit tests (`test_migrations.py`) and still needs one rehearsal on a copy of the installed data. The payment-history reconstruction check of the specification (C.4) belongs to phase 3 and is not part of the staged validation yet.
+
+## 6. Upgrade phase 3: order lifecycle and payments (branch `claude/changes`, 2026-11-23)
+
+Temporary databases only; the installed copy, its backups, scheduled tasks and the firewall were not touched.
+
+| Check | Before phase 3 | After phase 3 |
+|---|---|---|
+| `python -m pytest -q` (`backend/`) | 821 passed | **862 passed** (40 in `test_lifecycle.py`, 1 schema-shape test, existing tests updated only where a rule changed on purpose) |
+| `npm run typecheck`, `npm run lint` | clean | clean |
+| `npm test` (Vitest) | 502 passed (51 files) | **518 passed** (54 files) |
+| `npm run build` | built | built |
+| `npm run e2e` (Playwright, Edge) | 16 passed | **18 passed** (estimate -> confirm with advance -> start -> complete -> pay; cancel -> credit -> refund) |
+
+Existing tests changed because a rule changed on purpose: schema version 5, eight payment modes, new keys in `payment_out` / `job_out` / the customer balance / the report summary, `status` may be `OPEN`, a second order from one estimate is refused (409), the route table and the worker permission matrix gained the new routes.
+
+Evidence by requirement (all in `backend/tests/test_lifecycle.py` unless noted): status transition table (allowed and forbidden); confirm keeps the estimate unchanged and freezes a snapshot; one live order per estimate (service and index; cancel frees it); advance linked, capped at the estimate, excess is credit, never a receivable and not counted as billed; final bill from the actual weight with the advance still linked; a lower final bill turns the excess into credit; bill adjustment needs a note and survives later edits; cancel turns the advance into credit and nothing becomes income; refund is cash out, capped, voidable; forfeiture needs a reason and is the only income path; credit already refunded cannot be applied or voided; every in-place payment change writes an adjustment and the history reconstructs from `orig_*` (conservation checked); the guard trigger refuses a payment change without an adjustment; original values and the two history tables cannot be rewritten; legacy orders keep every figure (`legacy_totals` identical across the migration); the back-fill rebuilds history from the audit log and falls back (and says so) where it cannot; a migrated database has exactly the shape of a fresh one (`test_migrations.py`); idempotent confirm (replay, key required); a worker can start and complete but cannot cancel, adjust, refund or forfeit (`test_authorization.py` route and leak matrix, `test_lifecycle.py`).
+
+**Not covered:** the back-fill and `update.ps1` have only run on synthetic data (frozen fixtures), not on a copy of the installed database; the operations drills were not re-run after phase 3; no screen has had a human review (screenshots were not taken). Editing the size or pieces of a pending order has an API and events but no screen yet (cancel and confirm again, or ask for the screen).
