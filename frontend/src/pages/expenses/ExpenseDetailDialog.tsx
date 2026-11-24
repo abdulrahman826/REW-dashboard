@@ -9,6 +9,7 @@ import { Money } from '../../components/Money';
 import { Spinner } from '../../components/Spinner';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { StatusBadge, Struck, VoidDialog, useVoidTarget } from '../ledgerUi';
+import { ExpenseAttachments } from './ExpenseAttachments';
 import { ExpenseFormDialog } from './ExpenseFormDialog';
 
 const FIELD_LABELS: Record<string, string> = {
@@ -159,6 +160,8 @@ export function ExpenseDetailDialog({ id, onClose }: { id: number; onClose: () =
                 </ul>
               )}
             </section>
+
+            <ExpenseAttachments expenseId={e.id} locked={e.voided} />
 
             {isOwner && e.revisions ? (
               <section aria-label="History">

@@ -89,6 +89,8 @@ describe('Expenses page', () => {
       },
     },
     'GET /expenses/payroll-lookalikes': { body: { items: [], total: 0 } },
+    'GET /recurring-expenses': { body: { items: [] } },
+    'GET /expenses/1/attachments': { body: { items: [] } },
     ...extra,
   });
 
@@ -223,7 +225,9 @@ describe('Expenses page', () => {
     renderApp(<ExpensesPage />);
     await user.click(await screen.findByRole('button', { name: /Open expense 1/ }));
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
-    const amount = await screen.findByLabelText(/^Amount/);
+    const amount = within(await screen.findByRole('dialog', { name: /Edit expense/ })).getByLabelText(
+      /^Amount/,
+    );
     await user.clear(amount);
     await user.type(amount, '1300');
     await user.type(screen.getByLabelText(/Why is it being changed/), 'typo');

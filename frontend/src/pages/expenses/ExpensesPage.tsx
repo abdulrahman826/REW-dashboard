@@ -15,6 +15,7 @@ import { formatDate } from '../../lib/format';
 import { StatusBadge, Struck } from '../ledgerUi';
 import { ExpenseDetailDialog } from './ExpenseDetailDialog';
 import { ExpenseFormDialog } from './ExpenseFormDialog';
+import { RecurringCard } from './RecurringCard';
 
 const PAGE = 25;
 
@@ -249,6 +250,7 @@ export default function ExpensesPage() {
         </div>
 
         {isOwner ? <CategoriesCard /> : null}
+        {isOwner ? <RecurringCard /> : null}
         {isOwner ? <LookalikesCard onOpen={setOpenId} /> : null}
       </div>
       {adding ? <ExpenseFormDialog expense={null} onClose={() => setAdding(false)} /> : null}

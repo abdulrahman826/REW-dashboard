@@ -13,7 +13,8 @@ FIXTURES = Path(__file__).parent / "fixtures"
 CHAIN = ["3->4 add schema_migrations (no data change)", "4->5 order lifecycle, payment history, refunds",
          "5->6 suppliers, expenses, workers and salaries, drawings",
          "6->7 inventory items, stock ledger, opening stock, purchase lines",
-         "7->8 shortages, closeouts, offcuts, scrap movements"]
+         "7->8 shortages, closeouts, offcuts, scrap movements",
+         "8->9 attachments, recurring expenses"]
 NEW_V7 = {"material_density_history", "inventory_items", "purchase_lines", "opening_stock_sessions",
           "opening_stock_lines", "stock_counts", "stock_count_lines", "stock_movements"}
 NEW_V8 = {"stock_shortages", "stock_shortage_resolutions", "job_material_closeouts", "offcut_records",
@@ -101,7 +102,7 @@ def test_runner_migrates_3_to_4_and_loses_nothing(tmp_path):
     assert migrations.run_steps(con, pre_backup="rinaaz-x.db") == CHAIN
     after_counts = migrations.table_counts(con)
     new_tables = {"schema_migrations", "job_events", "payment_adjustments", "customer_refunds", "credit_forfeitures"} | \
-        NEW_V7 | NEW_V8 | \
+        NEW_V7 | NEW_V8 | {"attachments", "recurring_expenses"} | \
         {"suppliers", "purchases", "supplier_payments", "supplier_advances", "supplier_advance_allocations", "expense_categories", "expenses", "expense_revisions", "expense_payments", "workers", "salary_history", "salary_periods", "salary_adjustments", "worker_advances", "advance_recoveries", "salary_payments", "owner_drawings"}
     assert {t: n for t, n in after_counts.items() if t not in new_tables | {"payment_modes"}} == \
         {t: n for t, n in before[0].items() if t != "payment_modes"}
@@ -327,10 +328,10 @@ def test_cli_migrate_refuses_an_unknown_version(home):                          
     db.parent.mkdir()
     load_v3(db)
     con = sqlite3.connect(db)
-    con.execute("UPDATE meta SET value='9' WHERE key='schema_version'")
+    con.execute("UPDATE meta SET value='99' WHERE key='schema_version'")
     con.commit(); con.close()
     r = run(home, "migrate", "--yes")
-    assert r.returncode == 2 and "cannot upgrade" in r.stderr and version(db) == "9"
+    assert r.returncode == 2 and "cannot upgrade" in r.stderr and version(db) == "99"
 
 
 def test_cli_restore_of_a_v3_backup_goes_through_the_staged_upgrade(home):         # noqa: F811

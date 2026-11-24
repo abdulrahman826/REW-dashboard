@@ -226,3 +226,23 @@ export interface LedgerCall {
   /** money-creating posts carry one; see lib/idempotency */
   idempotencyKey?: string;
 }
+
+// ---------------------------------------------------------------- receipts and recurring expenses (phase 8)
+export interface AttachmentOut {
+  id: number;
+  entity: 'expense' | 'purchase';
+  entity_id: number;
+  filename: string;
+  mime: string;
+  size_bytes: number;
+  added_by: string | null;
+  added_at: string | null;
+}
+export interface RecurringOut {
+  id: number;
+  category_id: number;
+  description: string;
+  amount_paise: number;
+  day_of_month: number;
+  active: boolean;
+}

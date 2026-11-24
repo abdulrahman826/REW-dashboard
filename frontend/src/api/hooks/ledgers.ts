@@ -23,6 +23,7 @@ import type {
   WorkerOut,
 } from '../ledgerTypes';
 import type { Balances, CashFlow, Statement } from '../financeTypes';
+import type { AttachmentOut, RecurringOut } from '../ledgerTypes';
 import type {
   BillLineOut,
   JobMaterial,
@@ -268,5 +269,20 @@ export function useBalances() {
   return useQuery({
     queryKey: ['finance', 'balances'],
     queryFn: () => api.get<Balances>('/finance/balances'),
+  });
+}
+
+// ---------------------------------------------------------------- receipts and recurring expenses
+export function useExpenseAttachments(expenseId: number) {
+  return useQuery({
+    queryKey: ['expenses', 'attachments', expenseId],
+    queryFn: () => api.get<{ items: AttachmentOut[] }>(`/expenses/${expenseId}/attachments`),
+  });
+}
+export function useRecurring(enabled = true) {
+  return useQuery({
+    queryKey: ['expenses', 'recurring'],
+    queryFn: () => api.get<{ items: RecurringOut[] }>('/recurring-expenses'),
+    enabled,
   });
 }

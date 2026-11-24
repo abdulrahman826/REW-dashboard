@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Callable
 
-from rinaaz import db, schema_v5, schema_v6, schema_v7, schema_v8
+from rinaaz import db, schema_v5, schema_v6, schema_v7, schema_v8, schema_v9
 
 
 class MigrationError(Exception):
@@ -53,6 +53,7 @@ STEPS: list[Step] = [
     Step(5, 6, "suppliers, expenses, workers and salaries, drawings", schema_v6.apply),
     Step(6, 7, "inventory items, stock ledger, opening stock, purchase lines", schema_v7.apply),
     Step(7, 8, "shortages, closeouts, offcuts, scrap movements", schema_v8.apply),
+    Step(8, 9, "attachments, recurring expenses", schema_v9.apply),
 ]
 
 

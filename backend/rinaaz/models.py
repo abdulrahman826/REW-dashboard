@@ -2,7 +2,8 @@
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import JSON, CheckConstraint, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (JSON, CheckConstraint, Date, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text,
+                        UniqueConstraint)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from rinaaz.db import DecStr
@@ -832,3 +833,40 @@ class LeftoverClassification(Base):
     role_at_time: Mapped[str] = mapped_column(String(16))
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     __table_args__ = (CheckConstraint("kind_after in ('offcut','scrap')", name="ck_classification_kind"),)
+
+
+# ---------------------------------------------------------------- phase 8: attachments and recurring expenses
+class Attachment(Base):
+    """A receipt or bill scan (pdf / jpg / png, at most 3 MB), stored inside the database so the backup covers it."""
+    __tablename__ = "attachments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    entity: Mapped[str] = mapped_column(String(8))                       # 'expense' | 'purchase'
+    entity_id: Mapped[int] = mapped_column(Integer, index=True)
+    filename: Mapped[str] = mapped_column(String(120))
+    mime: Mapped[str] = mapped_column(String(20))
+    sha256: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    void_reason: Mapped[str | None] = mapped_column(Text)
+    voided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    __table_args__ = (CheckConstraint("entity in ('expense','purchase')", name="ck_attachment_entity"),
+                      CheckConstraint("mime in ('application/pdf','image/jpeg','image/png')", name="ck_attachment_mime"),
+                      CheckConstraint("size_bytes > 0 AND size_bytes <= 3145728", name="ck_attachment_size"))
+
+
+class RecurringExpense(Base):
+    """A template: an ordinary expense that repeats monthly. Entries exist only after the owner presses the button."""
+    __tablename__ = "recurring_expenses"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    category_id: Mapped[int] = mapped_column(ForeignKey("expense_categories.id"))
+    description: Mapped[str] = mapped_column(String(200))
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    day_of_month: Mapped[int] = mapped_column(Integer)
+    active: Mapped[bool] = mapped_column(default=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("amount_paise > 0", name="ck_recurring_amount"),
+                      CheckConstraint("day_of_month BETWEEN 1 AND 28", name="ck_recurring_day"))

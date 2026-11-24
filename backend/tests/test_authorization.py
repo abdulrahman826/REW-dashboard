@@ -68,7 +68,11 @@ OWNER_ONLY_ROUTES = {("POST", "/api/payments/{payment_id}/void"), ("POST", "/api
         ("POST", "/inventory/offcuts/{offcut_id}/weigh"), ("POST", "/inventory/offcuts/{offcut_id}/to-scrap"),
         ("POST", "/jobs/{job_id}/scrap-to-offcut"), ("GET", "/inventory/needs-review"),
         # phase 7: finance
-        ("GET", "/finance/statement"), ("GET", "/finance/cash-flow"), ("GET", "/finance/balances")]}
+        ("GET", "/finance/statement"), ("GET", "/finance/cash-flow"), ("GET", "/finance/balances"),
+        # phase 8: purchase scans, removing an attachment, recurring expense templates (expense receipts are open to a worker)
+        ("GET", "/purchases/{purchase_id}/attachments"), ("POST", "/purchases/{purchase_id}/attachments"),
+        ("POST", "/attachments/{attachment_id}/void"), ("GET", "/recurring-expenses"), ("POST", "/recurring-expenses"),
+        ("POST", "/recurring-expenses/generate"), ("PATCH", "/recurring-expenses/{template_id}")]}
 H = lambda key: {"Idempotency-Key": key}                                                       # noqa: E731
 # placeholders whose meaning differs per route: template -> {placeholder: ids key}
 ALIAS = {
@@ -85,7 +89,7 @@ ALIAS = {
     "/api/inventory/offcuts/{offcut_id}/weigh": {"offcut_id": "offcut_irregular_id"},
     "/api/inventory/offcuts/{offcut_id}/to-scrap": {"offcut_id": "offcut_regular_id"},
 }
-LEDGER_PLAIN = ("shortage_id", "material_id", "item_id", "count_id", "session_id", "supplier_id", "purchase_id", "advance_id", "allocation_id", "expense_id", "category_id", "worker_id",
+LEDGER_PLAIN = ("attachment_id", "template_id", "shortage_id", "material_id", "item_id", "count_id", "session_id", "supplier_id", "purchase_id", "advance_id", "allocation_id", "expense_id", "category_id", "worker_id",
                 "period_id", "adjustment_id", "recovery_id", "drawing_id")
 
 
@@ -118,6 +122,11 @@ def _ledger_ids(owner):
     rec = owner.post(f"/api/salary-periods/{period}/recoveries", json={"amount_rupees": 1000}).json()
     salpay = post(f"/api/salary-periods/{period}/payments", {"amount_rupees": 500})
     draw = post("/api/drawings", {"amount_rupees": 100})
+    import base64
+    pdf = base64.b64encode(b"%PDF-1.4\nfixture\n%%EOF\n").decode()
+    att = post(f"/api/expenses/{exp['id']}/attachments", {"filename": "fixture.pdf", "data_base64": pdf})
+    tmpl = owner.post("/api/recurring-expenses", json={"category_id": elec, "description": "Test recurring", "amount_rupees": 100,
+                                                       "day_of_month": 5}).json()
     mat = owner.post("/api/inventory/materials", json={"name": "Test Fixture Alloy", "density": 7.85}).json()
     item = owner.post("/api/inventory/items", json={"material_id": mat["id"], "thickness_mm": 2, "length_in": 96, "width_in": 48}).json()
     small = bill("FX-3", 6000)
@@ -147,7 +156,7 @@ def _ledger_ids(owner):
                 expense_id=exp["id"], void_expense_id=exp_void["id"], expense_payment_id=epay["id"], category_id=cat["id"],
                 worker_id=worker["id"], period_id=period, closable_period_id=closable, adjustment_id=adj["id"],
                 worker_advance_id=wadv_void["id"], recovery_id=rec["id"], salary_payment_id=salpay["id"], drawing_id=draw["id"],
-                material_id=mat["id"], item_id=item["id"], count_id=count["id"], session_id=1, mat_job_a=job_a, mat_job_b=job_b,
+                attachment_id=att["id"], template_id=tmpl["id"], material_id=mat["id"], item_id=item["id"], count_id=count["id"], session_id=1, mat_job_a=job_a, mat_job_b=job_b,
                 shortage_id=shortage["id"], offcut_regular_id=next(o["id"] for o in closed["offcuts"] if not o["irregular"]),
                 offcut_irregular_id=next(o["id"] for o in closed["offcuts"] if o["irregular"]))   # the route table makes opening stock 1
 
@@ -372,6 +381,19 @@ def routes(ids, role="owner"):
         ("GET", "/api/finance/statement", {"params": {"start": "2026-10-01", "end": "2026-11-01"}}),
         ("GET", "/api/finance/cash-flow", {"params": {"start": "2026-10-01", "end": "2026-11-01"}}),
         ("GET", "/api/finance/balances", {}),
+        ("GET", "/api/expenses/{expense_id}/attachments", {}),
+        ("POST", "/api/expenses/{expense_id}/attachments", {"json": {"filename": "route.png", "data_base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=="},
+                                                           "headers": H("route-attach")}),
+        ("GET", "/api/attachments/{attachment_id}/download", {}),
+        ("GET", "/api/purchases/{purchase_id}/attachments", {}),
+        ("POST", "/api/purchases/{purchase_id}/attachments", {"json": {"filename": "scan.png", "data_base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=="},
+                                                             "headers": H("route-scan")}),
+        ("POST", "/api/attachments/{attachment_id}/void", {"json": {"reason": "wrong file"}}),
+        ("GET", "/api/recurring-expenses", {}),
+        ("POST", "/api/recurring-expenses", {"json": {"category_id": ids["elec_id"], "description": "Test route recurring",
+                                                      "amount_rupees": 50, "day_of_month": 6}}),
+        ("POST", "/api/recurring-expenses/generate", {"json": {"month": "2026-10"}}),
+        ("PATCH", "/api/recurring-expenses/{template_id}", {"json": {"active": True}}),
         ("POST", "/api/logout", {}),
     ]
     out = []
@@ -419,10 +441,10 @@ def test_assistant_matrix(api_asst, api_owner, ids):
             bad.append((method, path, r.status_code))
         else:
             ok += 1
-            if leaked_keys(r.json()):
+            if r.headers.get("content-type", "").startswith("application/json") and leaked_keys(r.json()):
                 bad.append((method, path, "leaks", leaked_keys(r.json())))
     assert bad == []
-    assert ok == 40      # +1 dashboard; +4 lifecycle; +6 expenses; +2 item quantities; +4 material: view, issue, damage, closeout
+    assert ok == 43      # +1 dashboard; +4 lifecycle; +6 expenses; +2 item quantities; +4 material: view, issue, damage, closeout; +3 receipts: expense list, add, download
     assert api_owner.get(f"/api/jobs/{ids['doomed_id']}").status_code == 200  # forbidden delete did nothing
 
 
