@@ -115,3 +115,15 @@ Use this when the customer agrees to an estimate but the work is not done. (Sect
 7. Orders recorded before this feature show **Recorded before tracking**: nobody knows if or when the work finished. [O] can mark one **Completed** (nothing about its bill changes).
 
 The order page's **Progress** list shows who did each step and when. Payments show a **Reference** and a **Type** (Advance, Payment, Final payment, Credit).
+
+## 15. Expenses, suppliers, workers and salaries, owner drawings
+
+**Expenses (everyone).** Open **Expenses** and press **Add expense**: date, category, description, amount (paise allowed, for example 185.50), optional vendor and due date. Tick *Paid now* if the whole amount was paid. If a bill is paid later, open the entry and use **Add payment**. Anyone may correct an entry with **Edit**; every change keeps who changed it, when, and the old and new values. A worker sees the entries only: no totals and no categories screen. The owner also sees the totals for the filters, the history of each entry, and can **Void** an entry (reason required; it stays in the list struck through). Salary, wages, bonus and advances to workers do **not** belong here: use Workers, so they are never counted twice. If you type such a word the screen warns you, and the owner has a list of such entries to check.
+
+**Suppliers (owner).** Add the supplier, then **Add bill** (invoice number, date, total, optional due date). A bill is money we owe; it is not an expense and adds no stock yet. **Pay** records a payment against a bill (never more than is still owed). **Give advance** records money paid before a bill; **Apply to a bill** uses it against a bill of the same supplier without any new cash. The supplier page shows what we owe, what is overdue, the advance held and the net position. A bill with payments cannot be voided until the payments are voided.
+
+**Workers and salary (owner).** Add each worker with the monthly salary. Under **Salary by month** press *Generate this month's salaries* (safe to repeat). Open a worker's month to add a **bonus, incentive or deduction** (a reason is required), **take back an advance**, **pay salary** and finally **Close month**. The salary cost is the only salary expense: base + bonuses - deductions. Taking back an advance lowers what is paid, not the cost. A raise ("Change salary") applies from the next month generated. A closed month cannot be changed.
+
+**Owner drawings (owner).** Record what you take out of the business. It is not an expense and does not reduce the shop's operating profit; it is shown below it.
+
+Nothing in this section changes any order, bill, customer balance or existing report figure.

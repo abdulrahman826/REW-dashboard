@@ -121,3 +121,38 @@ Everything outside `/api` serves the built frontend (`RINAAZ_FRONTEND_DIST`, nor
 - Any `/api/...` path that matches no route returns JSON `404 {"detail":"Not Found"}`, never `index.html`.
 - When the dist folder or its `index.html` is missing, `/` returns 503 with a small page "Frontend not built - run the build" (any other non-`/api` path is a plain 404) and `/api/*` keeps working; a build made later is picked up without a restart.
 - Headers on every response, HTML and API alike: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`. Every `/api` response also has `Cache-Control: no-store` (file downloads set their own).
+
+## Suppliers, expenses, workers and salaries, drawings (phase 4)
+
+Money amounts in request bodies are `amount_rupees` (a decimal with at most two places; send a string). Responses carry `*_paise` integers. Every POST below that records money needs an `Idempotency-Key` header (missing: 422). Voids take `{"reason": "..."}` and are soft; the row stays with `voided: true`. Capability names are those of `rinaaz/permissions.py`.
+
+**Owner only** (`suppliers.manage`, `workers.manage`, `salary.manage`, `drawings.manage`, `expenses.void`, `expenses.manage_categories`, `expenses.history`): a worker gets 403 on all of these.
+
+| Route | Purpose |
+|---|---|
+| `GET/POST /suppliers`, `GET/PATCH /suppliers/{id}` | list with balances (`outstanding_paise`, `overdue_paise`, `advance_remaining_paise`, `net_paise`); the account (bills with status `unpaid/part/paid/overdue/void`, payments, advances with `remaining_paise`, allocations); PATCH deactivates (`active: false`) |
+| `GET/POST /purchases`, `POST /purchases/{id}/void` | bills (`supplier_id, invoice_no, purchase_date, bill_total_rupees, due_date?, additional_charges_rupees?`); `?supplier_id=&open_only=` |
+| `POST /purchases/{id}/payments`, `POST /supplier-payments/{id}/void` | pay a bill (never above its outstanding) |
+| `POST /suppliers/{id}/advances`, `POST /supplier-advances/{id}/void`, `POST /supplier-advances/{id}/allocations` `{purchase_id, amount_rupees}`, `POST /advance-allocations/{id}/void` | advances and applying them to a bill of the same supplier |
+| `POST /expense-categories`, `PATCH /expense-categories/{id}` | add, rename, switch off (payroll headings refused) |
+| `GET /expenses/payroll-lookalikes` | entries whose description looks like salary/wage/bonus/incentive/advance |
+| `POST /expenses/{id}/void`, `POST /expense-payments/{id}/void` | void an entry or one of its payments |
+| `GET/POST /workers`, `GET/PATCH /workers/{id}`, `POST /workers/{id}/salary` | profiles; a salary change adds a history row |
+| `POST /workers/{id}/advances`, `POST /worker-advances/{id}/void` | advances to a worker |
+| `POST /salary-periods/generate` `{period: "2026-11"}`, `GET /salary-periods?period=`, `GET /salary-periods/{id}`, `POST /salary-periods/{id}/close` | the monthly salary lines; figures: `base, bonus, incentive, deduction, recovered, paid, cost, payable, outstanding` (paise) |
+| `POST /salary-periods/{id}/adjustments` `{kind: bonus|incentive|deduction, amount_rupees, reason}`, `POST /salary-adjustments/{id}/void` | adjustments |
+| `POST /salary-periods/{id}/recoveries`, `POST /advance-recoveries/{id}/void` | take an advance back from a month |
+| `POST /salary-periods/{id}/payments`, `POST /salary-payments/{id}/void` | pay salary |
+| `GET/POST /drawings`, `POST /drawings/{id}/void` | owner drawings; the list returns `total_paise` of live rows |
+
+**Owner and worker** (`expenses.write`):
+
+| Route | Purpose |
+|---|---|
+| `GET /expense-categories` | owner: all 19 with `kind`, `active`, `entries`; worker: `{id, name}` of the active ordinary ones |
+| `GET /expenses` | `?start=&end=&category_id=&unpaid=&due_within_days=&q=&job_id=&include_voided=` (owner only for voided). Worker: `{items, total}`. **Owner also gets `totals` `{amount_paise, paid_paise, unpaid_paise}`** over every matching row |
+| `POST /expenses` | `expense_date, category_id, description, amount_rupees, vendor?, due_date?, job_id?, paid?: {paid_on?, mode_id?, reference?}`; reply carries `warnings` (payroll-looking text). `supplier_id` is owner only (worker: 403) |
+| `GET /expenses/{id}`, `PATCH /expenses/{id}` | detail with payments (owner: also `revisions`); PATCH changes only the fields sent and an optional `reason`; a real change stores a revision |
+| `POST /expenses/{id}/payments` | a cash payment against an expense (never above what is unpaid) |
+
+A worker's expense response has: `id, expense_date, category(_id), description, amount_paise, vendor, due_date, job_id, order_no, paid_paise, status, version, created_by, created_at, updated_by, updated_at, voided`. It never contains a total, a supplier, a revision or any salary, drawing or profit key.
