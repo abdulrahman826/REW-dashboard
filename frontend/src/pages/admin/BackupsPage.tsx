@@ -5,6 +5,7 @@ import { Badge } from '../../components/Badge';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState, errorMessage } from '../../components/ErrorState';
 import { PageHeader } from '../../components/PageHeader';
+import { HealthCard } from './HealthCard';
 import { Table, type Column } from '../../components/Table';
 import { useToast } from '../../components/Toast';
 import { downloadFile } from '../../lib/download';
@@ -81,6 +82,7 @@ export default function BackupsPage() {
         }
       />
       <div className="stack">
+        <HealthCard />
         {copyWarning ? (
           <div className="banner banner-warn" role="alert">
             {copyWarning}

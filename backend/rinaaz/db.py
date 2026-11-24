@@ -41,7 +41,7 @@ MORE_PAYMENT_MODES = ["UPI", "Bank transfer", "NEFT/IMPS/RTGS", "Cheque", "Other
 DEFAULT_DENSITY = Decimal("8.2")  # owner decision 2026-10-21
 
 
-SCHEMA_VERSION = 9  # bump with any table/column change AND add a step to rinaaz.migrations (D-17)
+SCHEMA_VERSION = 10  # bump with any table/column change AND add a step to rinaaz.migrations (D-17)
 
 
 class SchemaMismatch(Exception):

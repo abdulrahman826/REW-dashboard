@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import { useEstimate } from '../../api/hooks/estimates';
 import type { EstimateOut } from '../../api/types';
@@ -8,6 +8,7 @@ import { ErrorState } from '../../components/ErrorState';
 import { PageHeader } from '../../components/PageHeader';
 import { Spinner } from '../../components/Spinner';
 import { formatKg, formatRupees } from '../../lib/format';
+import { RemoveDialog } from '../ledgerUi';
 import { ConfirmOrderDialog } from './ConfirmOrderDialog';
 import NotFound from '../NotFound';
 import { estimateDate, plain, sizeText } from './estimateFormat';
@@ -48,6 +49,8 @@ function Detail({ e }: { e: EstimateOut }) {
   const { inputs: i, results: r } = e;
   const ownerInputs = i.sheet_cost_per_kg !== undefined || i.density !== undefined;
   const [confirming, setConfirming] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const navigate = useNavigate();
   return (
     <>
       <PageHeader
@@ -71,6 +74,9 @@ function Detail({ e }: { e: EstimateOut }) {
                 >
                   Create order
                 </Link>
+                <button type="button" className="btn btn-quiet" onClick={() => setRemoving(true)}>
+                  Delete estimate
+                </button>
               </>
             ) : null}
             <Link to={`/print/quote/${e.id}`} className="btn">
@@ -79,6 +85,20 @@ function Detail({ e }: { e: EstimateOut }) {
           </>
         }
       />
+
+      <RemoveDialog
+        open={removing}
+        path={`/estimates/${e.id}/delete`}
+        title="Delete this estimate"
+        confirmLabel="Delete estimate"
+        onClose={() => setRemoving(false)}
+        onDone={() => navigate('/estimates')}
+      >
+        <p>
+          Use this for an estimate made by mistake. It disappears from the lists; the history keeps who
+          removed it and why.
+        </p>
+      </RemoveDialog>
 
       {e.converted_order_no != null ? (
         <div className="banner banner-info spaced" role="status">

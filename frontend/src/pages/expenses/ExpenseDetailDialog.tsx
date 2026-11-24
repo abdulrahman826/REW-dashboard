@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { useExpense } from '../../api/hooks/ledgers';
+import { useExpense, useLedger } from '../../api/hooks/ledgers';
 import type { ExpenseOut } from '../../api/ledgerTypes';
 import { useAuth } from '../../auth/AuthContext';
-import { ErrorState } from '../../components/ErrorState';
+import { ErrorState, errorMessage } from '../../components/ErrorState';
 import { Modal } from '../../components/Modal';
 import { MoneyDialog } from '../../components/MoneyDialog';
 import { Money } from '../../components/Money';
 import { Spinner } from '../../components/Spinner';
+import { useToast } from '../../components/Toast';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { StatusBadge, Struck, VoidDialog, useVoidTarget } from '../ledgerUi';
 import { ExpenseAttachments } from './ExpenseAttachments';
@@ -27,6 +28,8 @@ const FIELD_LABELS: Record<string, string> = {
 export function ExpenseDetailDialog({ id, onClose }: { id: number; onClose: () => void }) {
   const { isOwner } = useAuth();
   const query = useExpense(id);
+  const ledger = useLedger();
+  const toast = useToast();
   const [editing, setEditing] = useState<ExpenseOut | null>(null);
   const [paying, setPaying] = useState(false);
   const [voidTarget, setVoidTarget] = useVoidTarget();
@@ -104,6 +107,28 @@ export function ExpenseDetailDialog({ id, onClose }: { id: number; onClose: () =
                 </>
               ) : null}
             </dl>
+
+            {e.voided && isOwner ? (
+              <div className="row">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={ledger.isPending}
+                  onClick={() =>
+                    ledger.mutate(
+                      { path: `/expenses/${e.id}/restore` },
+                      {
+                        onSuccess: () => toast.success('Expense restored'),
+                        onError: (err) => toast.error(errorMessage(err)),
+                      },
+                    )
+                  }
+                >
+                  Restore expense
+                </button>
+                <span className="muted">Voided by mistake? Restoring makes it count again.</span>
+              </div>
+            ) : null}
 
             {!e.voided ? (
               <div className="row">

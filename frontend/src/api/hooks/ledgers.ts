@@ -23,7 +23,7 @@ import type {
   WorkerOut,
 } from '../ledgerTypes';
 import type { Balances, CashFlow, Statement } from '../financeTypes';
-import type { AttachmentOut, RecurringOut } from '../ledgerTypes';
+import type { AttachmentOut, RecurringOut, SystemHealth } from '../ledgerTypes';
 import type {
   BillLineOut,
   JobMaterial,
@@ -284,5 +284,14 @@ export function useRecurring(enabled = true) {
     queryKey: ['expenses', 'recurring'],
     queryFn: () => api.get<{ items: RecurringOut[] }>('/recurring-expenses'),
     enabled,
+  });
+}
+
+export function useSystemHealth(enabled = true) {
+  return useQuery({
+    queryKey: ['system', 'health'],
+    queryFn: () => api.get<SystemHealth>('/system/health'),
+    enabled,
+    refetchInterval: 5 * 60 * 1000,
   });
 }

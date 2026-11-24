@@ -63,7 +63,8 @@ describe('EstimateDetail', () => {
       '/orders/new?estimate=4',
     );
     expect(screen.getByRole('link', { name: 'Print quotation' })).toHaveAttribute('href', '/print/quote/4');
-    expect(screen.queryByRole('button', { name: /delete|edit/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /edit/i })).not.toBeInTheDocument(); // a saved estimate is never edited
+    expect(screen.getByRole('button', { name: 'Delete estimate' })).toBeInTheDocument(); // but one made by mistake can be removed
   });
 
   it('a converted estimate shows the badge and offers no second order (one live order per estimate)', async () => {

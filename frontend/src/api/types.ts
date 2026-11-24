@@ -656,6 +656,8 @@ export interface DashboardOwner extends DashboardAssistant {
     stock_value_paise: number;
   };
   needs_review?: { open_shortages: number; unweighed_offcuts: number };
+  /** owner only: a hole in the safety net (no recent backup, no second copy, low disk ...) */
+  system_health?: { ok: boolean; problems: { level: 'warn' | 'danger'; code: string; message: string }[] };
 }
 export type Dashboard = DashboardOwner | DashboardAssistant;
 

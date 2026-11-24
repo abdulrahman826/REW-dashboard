@@ -14,7 +14,8 @@ CHAIN = ["3->4 add schema_migrations (no data change)", "4->5 order lifecycle, p
          "5->6 suppliers, expenses, workers and salaries, drawings",
          "6->7 inventory items, stock ledger, opening stock, purchase lines",
          "7->8 shortages, closeouts, offcuts, scrap movements",
-         "8->9 attachments, recurring expenses"]
+         "8->9 attachments, recurring expenses",
+         "9->10 estimates can be removed"]
 NEW_V7 = {"material_density_history", "inventory_items", "purchase_lines", "opening_stock_sessions",
           "opening_stock_lines", "stock_counts", "stock_count_lines", "stock_movements"}
 NEW_V8 = {"stock_shortages", "stock_shortage_resolutions", "job_material_closeouts", "offcut_records",

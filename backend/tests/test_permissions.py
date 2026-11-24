@@ -4,7 +4,7 @@ from fastapi.routing import APIRoute
 
 from rinaaz import permissions
 from rinaaz.api import (audit, auth, backups, customers, dashboard, estimates, exports, expenses, jobs, payments, reference,
-                        reports, scrap, settings, suppliers, users, workers, inventory, jobmaterial, finance, attachments)
+                        reports, scrap, settings, suppliers, users, workers, inventory, jobmaterial, finance, attachments, system)
 
 PUBLIC = {("POST", "/api/login"), ("GET", "/api/health")}
 LOGOUT = ("POST", "/api/logout")        # clearing an absent session reveals nothing, so it declares nothing
@@ -23,7 +23,7 @@ def declared(route) -> set:
 
 
 MODULES = (auth, reference, customers, jobs, payments, estimates, reports, scrap, dashboard, settings, users, exports, audit,
-           backups, suppliers, expenses, workers, inventory, jobmaterial, finance, attachments)
+           backups, suppliers, expenses, workers, inventory, jobmaterial, finance, attachments, system)
 
 
 def api_routes(app):

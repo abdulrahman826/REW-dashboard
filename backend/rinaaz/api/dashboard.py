@@ -2,10 +2,10 @@
 money and dues only (D-8): no margin, profit, scrap or rates keys exist in its response at all."""
 from datetime import date, timedelta
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from sqlalchemy import func, select
 
-from rinaaz import finance, inventory as inv, jobcost, reports, services as svc
+from rinaaz import finance, health, inventory as inv, jobcost, reports, services as svc
 from rinaaz.api.deps import DB, Me
 from rinaaz.api.serializers import job_out
 from rinaaz.models import Job, OffcutRecord, StockShortage, User
@@ -50,5 +50,10 @@ def build(s, user: User, today: date) -> dict:
 
 
 @router.get("/dashboard")
-def dashboard(user: Me, s: DB):
-    return build(s, user, date.today())
+def dashboard(request: Request, user: Me, s: DB):
+    out = build(s, user, date.today())
+    if user.role == "owner":                                   # the owner is told when the safety net has a hole
+        auto = request.app.state.auto_backup
+        out["system_health"] = {k: v for k, v in health.check(request.app.state.options, auto.status if auto else None).items()
+                                if k in ("ok", "problems")}
+    return out

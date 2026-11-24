@@ -408,9 +408,28 @@ def save_estimate(s: Session, user: User, *, customer_name: str | None, note: st
     return e
 
 
+def delete_estimate(s: Session, user: User, estimate_id: int, reason: str) -> Estimate:
+    """Removes a quotation made by mistake (soft: it stays in the history with who and why). Refused while a live order
+    was made from it: cancel or delete that order first."""
+    from rinaaz import orders
+    reason = (reason or "").strip()
+    if not reason:
+        raise ValueError("a reason is required")
+    e = s.get(Estimate, estimate_id)
+    if e is None or e.deleted_at is not None:
+        raise NotFound(f"estimate {estimate_id}")
+    live = orders.live_order_of(s, e.id)
+    if live is not None:
+        raise Conflict(f"order #{live.order_no} was made from this estimate: delete or cancel that order first")
+    e.deleted_at, e.deleted_by, e.delete_reason = datetime.now(timezone.utc), user.id, reason
+    s.flush()
+    audit(s, user, "estimate", e.id, "delete", before={"deleted": False}, after={"deleted": True, "reason": reason})
+    return e
+
+
 def list_estimates(s: Session, *, q: str | None = None, limit: int = 50, offset: int = 0) -> tuple[list[Estimate], int]:
     """Newest first. `q` = case-insensitive substring of the customer name or the note."""
-    where = []
+    where = [Estimate.deleted_at.is_(None)]
     if q and q.strip():
         where.append(or_(Customer.name_key.contains(customer_key(q), autoescape=True),
                          func.lower(Estimate.note).contains(q.strip().lower(), autoescape=True)))
@@ -424,7 +443,7 @@ def list_estimates(s: Session, *, q: str | None = None, limit: int = 50, offset:
 def order_draft(s: Session, estimate_id: int) -> dict:
     """Prefill for a new order (D-11): sizes, thickness, pieces, price and the forecast (usable) weight as a hint only."""
     e = s.get(Estimate, estimate_id)
-    if e is None:
+    if e is None or e.deleted_at is not None:
         raise NotFound(f"estimate {estimate_id}")
     i = e.inputs
     legacy = "dim_v" not in i               # saved when the sizes were "Side A" / "Side B": keep the mapping it always had

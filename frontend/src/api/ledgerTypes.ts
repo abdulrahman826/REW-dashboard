@@ -246,3 +246,19 @@ export interface RecurringOut {
   day_of_month: number;
   active: boolean;
 }
+
+// ---------------------------------------------------------------- the safety check (owner)
+export interface SystemHealth {
+  ok: boolean;
+  problems: { level: 'warn' | 'danger'; code: string; message: string }[];
+  checked_at: string;
+  backup: {
+    count: number;
+    newest: { name: string; created_at: string; verified: boolean } | null;
+    newest_age_hours: number | null;
+  };
+  second_copy: { configured: boolean; folder: string | null; newest_present: boolean | null };
+  disk: { free_mb: number | null };
+  database: { size_bytes: number | null };
+  automatic_backup: { enabled: boolean; last_at: string | null; last_error: string | null };
+}

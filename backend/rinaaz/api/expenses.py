@@ -117,6 +117,13 @@ def void_expense(expense_id: int, body: VoidIn, user: ExpenseVoider, s: DB):
     return expense_out(s, e, owner=True, paid=ex._paid(s, [e.id]).get(e.id, 0))
 
 
+@router.post("/expenses/{expense_id}/restore")
+def restore_expense(expense_id: int, user: ExpenseVoider, s: DB):
+    """Undo a mistaken void (owner)."""
+    e = guarded(lambda: ex.restore_expense(s, user, expense_id))
+    return expense_out(s, e, owner=True, paid=ex._paid(s, [e.id]).get(e.id, 0))
+
+
 @router.post("/expense-payments/{payment_id}/void")
 def void_expense_payment(payment_id: int, body: VoidIn, user: ExpenseVoider, s: DB):
     return row_out(guarded(lambda: ex.void_payment(s, user, payment_id, body.reason)), mode_map(s), "paid_on")

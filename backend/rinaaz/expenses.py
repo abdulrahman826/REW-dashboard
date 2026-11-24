@@ -290,3 +290,17 @@ def payroll_lookalikes(s: Session, limit: int = 200) -> list[Expense]:
     """S7 owner report: live entries whose description looks like payroll (the check is in Python: SQLite has no word regex)."""
     rows = s.scalars(select(Expense).where(LIVE).order_by(Expense.expense_date.desc(), Expense.id.desc()))
     return [e for e in rows if PAYROLL_WORDS.search(e.description or "")][:limit]
+
+
+def restore_expense(s: Session, user: User, expense_id: int, reason: str | None = None) -> Expense:
+    """Undoes a void: the entry counts again, exactly as it was. Payments that were voided with it stay voided."""
+    lg._write_lock(s)
+    exp = lg.get_or_404(s, Expense, expense_id, "expense")
+    if exp.voided_at is None:
+        raise ValueError("this expense is not voided")
+    before = svc.snapshot(exp, [*EXPENSE_FIELDS, "voided_at", "void_reason"])
+    exp.voided_at = exp.void_reason = exp.voided_by = None
+    s.flush()
+    svc.audit(s, user, "expense", exp.id, "restore", before=before,
+              after={**svc.snapshot(exp, [*EXPENSE_FIELDS, "voided_at", "void_reason"]), "reason": lg.clean(reason)})
+    return exp

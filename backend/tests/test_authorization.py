@@ -72,7 +72,10 @@ OWNER_ONLY_ROUTES = {("POST", "/api/payments/{payment_id}/void"), ("POST", "/api
         # phase 8: purchase scans, removing an attachment, recurring expense templates (expense receipts are open to a worker)
         ("GET", "/purchases/{purchase_id}/attachments"), ("POST", "/purchases/{purchase_id}/attachments"),
         ("POST", "/attachments/{attachment_id}/void"), ("GET", "/recurring-expenses"), ("POST", "/recurring-expenses"),
-        ("POST", "/recurring-expenses/generate"), ("PATCH", "/recurring-expenses/{template_id}")]}
+        ("POST", "/recurring-expenses/generate"), ("PATCH", "/recurring-expenses/{template_id}"),
+        # removing what was entered by mistake (an estimate may be removed by a worker too)
+        ("POST", "/customers/{customer_id}/delete"), ("POST", "/salary-periods/{period_id}/delete"),
+        ("POST", "/expenses/{expense_id}/restore"), ("GET", "/system/health")]}
 H = lambda key: {"Idempotency-Key": key}                                                       # noqa: E731
 # placeholders whose meaning differs per route: template -> {placeholder: ids key}
 ALIAS = {
@@ -86,6 +89,10 @@ ALIAS = {
     "/api/salary-payments/{payment_id}/void": {"payment_id": "salary_payment_id"},
     **{f"/api/jobs/{{job_id}}/{tail}": {"job_id": "mat_job_a"} for tail in ("material", "issue", "damage", "closeout")},
     "/api/jobs/{job_id}/scrap-to-offcut": {"job_id": "mat_job_b"},
+    "/api/estimates/{estimate_id}/delete": {"estimate_id": "spare_estimate_id"},
+    "/api/customers/{customer_id}/delete": {"customer_id": "spare_customer_id"},
+    "/api/salary-periods/{period_id}/delete": {"period_id": "empty_period_id"},
+    "/api/expenses/{expense_id}/restore": {"expense_id": "void_expense_id"},
     "/api/inventory/offcuts/{offcut_id}/weigh": {"offcut_id": "offcut_irregular_id"},
     "/api/inventory/offcuts/{offcut_id}/to-scrap": {"offcut_id": "offcut_regular_id"},
 }
@@ -122,6 +129,10 @@ def _ledger_ids(owner):
     rec = owner.post(f"/api/salary-periods/{period}/recoveries", json={"amount_rupees": 1000}).json()
     salpay = post(f"/api/salary-periods/{period}/payments", {"amount_rupees": 500})
     draw = post("/api/drawings", {"amount_rupees": 100})
+    spare_est = owner.post("/api/estimates", json={**EST, "customer_name": "Test Customer Spare"}).json()
+    spare_cust = owner.post("/api/customers", json={"name": "Test Customer Unused"}).json()
+    empty = owner.post("/api/salary-periods/generate", json={"period": "2026-07"}).json()["created"]
+    empty_id = next(x for x in empty if x["worker_id"] == worker["id"])["id"]
     import base64
     pdf = base64.b64encode(b"%PDF-1.4\nfixture\n%%EOF\n").decode()
     att = post(f"/api/expenses/{exp['id']}/attachments", {"filename": "fixture.pdf", "data_base64": pdf})
@@ -156,6 +167,7 @@ def _ledger_ids(owner):
                 expense_id=exp["id"], void_expense_id=exp_void["id"], expense_payment_id=epay["id"], category_id=cat["id"],
                 worker_id=worker["id"], period_id=period, closable_period_id=closable, adjustment_id=adj["id"],
                 worker_advance_id=wadv_void["id"], recovery_id=rec["id"], salary_payment_id=salpay["id"], drawing_id=draw["id"],
+                spare_estimate_id=spare_est["id"], spare_customer_id=spare_cust["id"], empty_period_id=empty_id,
                 attachment_id=att["id"], template_id=tmpl["id"], material_id=mat["id"], item_id=item["id"], count_id=count["id"], session_id=1, mat_job_a=job_a, mat_job_b=job_b,
                 shortage_id=shortage["id"], offcut_regular_id=next(o["id"] for o in closed["offcuts"] if not o["irregular"]),
                 offcut_irregular_id=next(o["id"] for o in closed["offcuts"] if o["irregular"]))   # the route table makes opening stock 1
@@ -394,6 +406,11 @@ def routes(ids, role="owner"):
                                                       "amount_rupees": 50, "day_of_month": 6}}),
         ("POST", "/api/recurring-expenses/generate", {"json": {"month": "2026-10"}}),
         ("PATCH", "/api/recurring-expenses/{template_id}", {"json": {"active": True}}),
+        ("POST", "/api/estimates/{estimate_id}/delete", {"json": {"reason": "made by mistake"}}),
+        ("POST", "/api/customers/{customer_id}/delete", {"json": {"reason": "added by mistake"}}),
+        ("POST", "/api/salary-periods/{period_id}/delete", {"json": {"reason": "wrong month"}}),
+        ("POST", "/api/expenses/{expense_id}/restore", {}),
+        ("GET", "/api/system/health", {}),
         ("POST", "/api/logout", {}),
     ]
     out = []
@@ -444,7 +461,7 @@ def test_assistant_matrix(api_asst, api_owner, ids):
             if r.headers.get("content-type", "").startswith("application/json") and leaked_keys(r.json()):
                 bad.append((method, path, "leaks", leaked_keys(r.json())))
     assert bad == []
-    assert ok == 43      # +1 dashboard; +4 lifecycle; +6 expenses; +2 item quantities; +4 material: view, issue, damage, closeout; +3 receipts: expense list, add, download
+    assert ok == 44      # +1 dashboard; +4 lifecycle; +6 expenses; +2 item quantities; +4 material: view, issue, damage, closeout; +3 receipts: expense list, add, download; +1 estimate removal
     assert api_owner.get(f"/api/jobs/{ids['doomed_id']}").status_code == 200  # forbidden delete did nothing
 
 

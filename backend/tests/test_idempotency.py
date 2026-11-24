@@ -115,7 +115,7 @@ def test_oversized_key_is_422(api_owner):
 
 # ---- schema 2 -> 3 ----
 def test_schema_version_is_current_and_idempotency_table_exists(engine):
-    assert SCHEMA_VERSION == 9
+    assert SCHEMA_VERSION == 10
     with engine.connect() as c:
         cols = {r[1] for r in c.execute(text("PRAGMA table_info(idempotency_keys)"))}
     assert cols == {"key", "user_id", "method_path", "request_hash", "response_status", "response_json", "created_at"}
@@ -137,7 +137,7 @@ def test_upgrade_from_2_is_additive_and_never_done_at_startup(tmp_path):
         init_db(eng)
     eng.dispose()
     con = sqlite3.connect(path)
-    assert [a.split()[0] for a in migrations.run_steps(con)] == ["2->3", "3->4", "4->5", "5->6", "6->7", "7->8", "8->9"]
+    assert [a.split()[0] for a in migrations.run_steps(con)] == ["2->3", "3->4", "4->5", "5->6", "6->7", "7->8", "8->9", "9->10"]
     assert con.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == str(SCHEMA_VERSION)
     assert con.execute("SELECT count(*) FROM idempotency_keys").fetchone()[0] == 0
     assert "keep" in [r[0] for r in con.execute("SELECT username FROM users")]

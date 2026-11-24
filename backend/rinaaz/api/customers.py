@@ -48,6 +48,13 @@ def merge(customer_id: int, body: MergeIn, user: Owner, s: DB):
     return {"moved": guarded(lambda: cust.merge_customers(s, user, customer_id, body.into_id))}
 
 
+@router.post("/customers/{customer_id}/delete")
+def delete_customer(customer_id: int, body: VoidIn, user: Owner, s: DB):
+    """Remove a customer added by mistake: only when nothing refers to it. A reason is required."""
+    guarded(lambda: cust.delete_customer(s, user, customer_id, body.reason))
+    return {"id": customer_id, "deleted": True}
+
+
 @router.post("/customers/{customer_id}/apply-credit")
 def apply_credit(customer_id: int, user: Me, s: DB):
     made = guarded(lambda: svc.apply_credit(s, user, customer_id))

@@ -71,7 +71,7 @@ def confirm_estimate(s: Session, user: User, estimate_id: int, *, customer_name:
     into the order once (`estimate_snapshot`). One live order per estimate."""
     pay._write_lock(s)
     e = s.get(Estimate, estimate_id)
-    if e is None:
+    if e is None or e.deleted_at is not None:
         raise svc.NotFound(f"estimate {estimate_id}")
     existing = live_order_of(s, e.id)
     if existing is not None:

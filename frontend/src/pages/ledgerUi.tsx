@@ -90,3 +90,52 @@ export function VoidDialog({
 export function useVoidTarget() {
   return useState<VoidTarget | null>(null);
 }
+
+/**
+ * Removing something that was entered by mistake (an estimate, an unused customer, a salary month generated in error):
+ * a reason is required and the page goes on to `onDone`. The server says why when it is not allowed.
+ */
+export function RemoveDialog({
+  open,
+  path,
+  title,
+  confirmLabel,
+  children,
+  onClose,
+  onDone,
+}: {
+  open: boolean;
+  path: string;
+  title: string;
+  confirmLabel: string;
+  children: ReactNode;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const toast = useToast();
+  const ledger = useLedger();
+  return (
+    <ConfirmDialog
+      open={open}
+      danger
+      title={title}
+      confirmLabel={confirmLabel}
+      reasonLabel="Why is it being removed"
+      busy={ledger.isPending}
+      onCancel={onClose}
+      onConfirm={(reason) => {
+        // a promise, not mutate() callbacks: the page behind the dialog may disappear as soon as the data is gone
+        ledger
+          .mutateAsync({ path, body: { reason } })
+          .then(() => {
+            toast.success('Removed');
+            onClose();
+            onDone();
+          })
+          .catch((e: unknown) => toast.error(errorMessage(e)));
+      }}
+    >
+      {children}
+    </ConfirmDialog>
+  );
+}

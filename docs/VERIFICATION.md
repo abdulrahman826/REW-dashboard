@@ -159,3 +159,22 @@ Evidence by requirement:
 **Not covered:** no person has looked at the new screens (no screenshots were taken); the real `update.ps1` has not been run against the installed copy (only its dry run); Excel exports of the finance reports and of stock do not exist yet; material can be issued only to pending or in-progress orders; the conservative scrap-to-stock rule may refuse a valid case; a shortage resolution cannot be reversed after the order's cost is final; the specification's deferred items (DF-1 to DF-7) are still deferred; the bill-rounding rule (UD-1) and the meaning of old estimates (UD-2) still need the owner's answer.
 
 **The real upgrade (2026-11-24, with the owner's go-ahead).** `ops\windows\update.ps1` was run on the installed copy (`%LOCALAPPDATA%\rew-dashboard`): safety backup, build, stop, deploy, then the staged database upgrade from schema 3 to 9 (6 steps), start, health check: **succeeded**, version 88c3658 -> 4eb06a1, no roll-back. Checked afterwards against the pre-upgrade copy: legacy report totals identical, every old table has the same row count except the 5 payment modes added by design, integrity check ok, no foreign-key violation, server healthy at schema 9. The previous program is kept in `app.previous\`, the pre-upgrade database in `backups\pre-restore-20261124-162024.db` and `data\replaced-20261124-162024`. No screen of the upgraded installation has been looked at by a person yet.
+
+## 9. Safety net, removal of mistakes and the final check (branch `claude/changes`, 2026-11-24)
+
+Added after section 8: schema 10 (estimate soft-delete), the Safety check and automatic backup after changes, removal of estimates, customers, empty salary months and restoring a voided expense, `docs/IF_SOMETHING_GOES_WRONG.md`. Then every suite and drill was run again on the final tree. Temporary databases only; nothing was pushed.
+
+| Check | Result |
+|---|---|
+| `python -m pytest -q` (`backend/`) | **1029 passed** |
+| `npm run typecheck`, `npm run lint` | clean |
+| `npm test` (Vitest) | **572 passed** (60 files) |
+| `npm run build` | built |
+| `npm run e2e` (Playwright, Edge, real backend) | **26 passed** (incl. `12-safety` and the new `13-sweep`) |
+| Drills `Test-BackupRestore`, `Test-Lifecycle`, `Test-CrashRecovery`, `Test-Lan` | **PASS** (all four; Test-Lan skipped its firewall-rule and second-device checks, which need administrator rights and another device) |
+
+**The sweep (`13-sweep.e2e.ts`).** It creates every kind of data (stock and a supplier bill with freight, payments and an applied advance, a finished order with an offcut, an order with a stock shortage, a waiting order, an expense with a receipt, a recurring entry, a worker with salary, a drawing, a scrap sale), then opens about 40 screens as the owner (all tabs of Inventory and Finance, the print views, a phone-sized window) and as a worker (permitted screens open; owner screens say "Owner only"; owner links absent from the menu). A screen fails if it lacks its heading or the browser reports a console error, an uncaught exception or an API answer of 400 or more. The screenshots were looked at once by the author: no visual fault found.
+
+**Observed and explained:** an advance larger than the estimate is held only up to the estimate and the rest becomes customer credit (D-28), so a Payments table can show less than the advance that was typed.
+
+**Not covered:** no person other than the author has looked at the screens; Excel export of finance and stock does not exist; a deleted order or voided payment cannot be restored (enter again); material can be issued only to pending or in-progress orders; the Test-Lan firewall and second-device checks were not run; the deferred items DF-1 to DF-7 stay deferred; bill rounding (UD-1) and the meaning of old estimates (UD-2) need the owner's answer. The installed copy is still at schema 9 until `update.ps1` is run on it.

@@ -89,6 +89,16 @@ export default function Dashboard() {
 
           {isOwner ? <OwnerMonth owner={owner} loading={loading} /> : null}
 
+          {owner?.system_health && !owner.system_health.ok ? (
+            <div
+              className={`banner ${owner.system_health.problems.some((p) => p.level === 'danger') ? 'banner-danger' : 'banner-warn'}`}
+              role="alert"
+            >
+              <span>{owner.system_health.problems[0]?.message}</span>
+              <Link to="/backups">Open the safety check</Link>
+            </div>
+          ) : null}
+
           <WorkAndStock data={data} owner={owner} />
 
           <section aria-labelledby="dash-owed">

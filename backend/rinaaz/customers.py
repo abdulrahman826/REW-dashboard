@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from rinaaz import payments as pay
 from rinaaz import services as svc
-from rinaaz.models import Customer, Estimate, Job, Payment, User
+from rinaaz.models import CreditForfeiture, Customer, CustomerRefund, Estimate, Job, Payment, User
 
 LIVE_JOB = Job.deleted_at.is_(None)
 EDIT_LIMITS = {"phone": 32, "place": 80}
@@ -116,3 +116,24 @@ def merge_customers(s: Session, user: User, source_id: int, into_id: int) -> dic
     svc.audit(s, user, "customer", source.id, "merge", before={"merged_into_id": None, "name_key": old_key},
               after={"merged_into": target.id, "name_key": source.name_key, "moved": moved})
     return moved
+
+
+def delete_customer(s: Session, user: User, customer_id: int, reason: str) -> None:
+    """Removes a customer that was added by mistake. Allowed only when nothing refers to it (no order, payment, estimate,
+    refund or kept credit, even deleted or voided ones): a customer with history is never erased, merge it instead."""
+    reason = (reason or "").strip()
+    if not reason:
+        raise ValueError("a reason is required")
+    pay._write_lock(s)
+    c = svc.get_customer(s, customer_id, allow_merged=False)
+    used = {label: s.scalar(select(func.count()).select_from(model).where(model.customer_id == c.id))
+            for label, model in (("orders", Job), ("payments", Payment), ("estimates", Estimate), ("refunds", CustomerRefund),
+                                 ("kept credit", CreditForfeiture))}
+    used = {k: v for k, v in used.items() if v}
+    if used:
+        raise svc.Conflict("this customer has " + ", ".join(f"{v} {k}" for k, v in used.items())
+                           + ": it cannot be removed (merge it into another customer instead)")
+    snap = {"name": c.name, "phone": c.phone, "place": c.place, "notes": c.notes}
+    s.delete(c)
+    s.flush()
+    svc.audit(s, user, "customer", customer_id, "delete", before=snap, after={"deleted": True, "reason": reason})

@@ -205,3 +205,15 @@ Cash-event and stock POSTs need an `Idempotency-Key` (missing: 422). Quantities 
 | `GET/POST /recurring-expenses`, `PATCH /recurring-expenses/{id}`, `POST /recurring-expenses/generate {month}` | owner | templates and the button |
 
 `GET /dashboard` gained `orders_in_work` and `low_stock` for everyone, and for the owner `orders_by_status`, `finance_month` and `needs_review`.
+
+## Safety net and removing mistakes
+
+| Route | Who | Purpose |
+|---|---|---|
+| `GET /system/health` | owner | `{ok, problems:[{level warn\|danger, code, message}], backup{count, newest, newest_age_hours}, second_copy, disk{free_mb}, database{size_bytes}, automatic_backup{enabled, last_at, last_error}}` |
+| `POST /estimates/{id}/delete` `{reason}` | owner, worker | remove an estimate made by mistake (409 while a live order was made from it) |
+| `POST /customers/{id}/delete` `{reason}` | owner | remove a customer nothing refers to (409 names what does) |
+| `POST /salary-periods/{id}/delete` `{reason}` | owner | remove a salary month with nothing recorded in it |
+| `POST /expenses/{id}/restore` | owner | undo a void |
+
+`GET /dashboard` (owner) also carries `system_health {ok, problems}`.

@@ -10,6 +10,7 @@ import { ErrorState, errorMessage } from '../../components/ErrorState';
 import { FormField } from '../../components/FormField';
 import { Money } from '../../components/Money';
 import { PageHeader } from '../../components/PageHeader';
+import { RemoveDialog } from '../ledgerUi';
 import { Spinner } from '../../components/Spinner';
 import { Table, type Column } from '../../components/Table';
 import { useToast } from '../../components/Toast';
@@ -80,6 +81,7 @@ function CustomerView({ customerId }: { customerId: number }) {
   const [applying, setApplying] = useState(false);
   const [creditMove, setCreditMove] = useState<CreditMoveKind | null>(null);
   const [merging, setMerging] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [voiding, setVoiding] = useState<CustomerDetailData['payments'][number] | null>(null);
   const [exporting, setExporting] = useState(false);
   const [dismissedNotice, setDismissedNotice] = useState(false);
@@ -162,12 +164,31 @@ function CustomerView({ customerId }: { customerId: number }) {
                   <button type="button" className="btn" onClick={() => setMerging('')}>
                     Merge
                   </button>
+                  {c.open_orders.length === 0 && c.recent_orders.length === 0 && c.payments.length === 0 ? (
+                    <button type="button" className="btn btn-quiet" onClick={() => setRemoving(true)}>
+                      Delete customer
+                    </button>
+                  ) : null}
                 </>
               ) : null}
             </>
           )
         }
       />
+
+      <RemoveDialog
+        open={removing}
+        path={`/customers/${c.id}/delete`}
+        title="Delete this customer"
+        confirmLabel="Delete customer"
+        onClose={() => setRemoving(false)}
+        onDone={() => navigate('/customers')}
+      >
+        <p>
+          For a customer added by mistake. It only works while the customer has no orders, payments or
+          estimates; otherwise merge it into the right customer.
+        </p>
+      </RemoveDialog>
 
       {notice && !dismissedNotice ? (
         <div className="banner banner-info" role="status">

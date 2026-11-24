@@ -7,7 +7,7 @@ from rinaaz import services as svc
 from rinaaz.api.deps import DB, Me, assistant_no_owner_fields, guarded
 from rinaaz.api.idempotency import run_idempotent
 from rinaaz.api.payments import Limit, Offset
-from rinaaz.api.schemas import ConfirmIn, EstimateIn
+from rinaaz.api.schemas import ConfirmIn, EstimateIn, VoidIn
 from rinaaz.api.serializers import estimates_out, job_out, payments_out
 from rinaaz.models import Estimate
 
@@ -16,7 +16,7 @@ router = APIRouter()
 
 def _get(s, estimate_id: int) -> Estimate:
     e = s.get(Estimate, estimate_id)
-    if e is None:
+    if e is None or e.deleted_at is not None:
         raise svc.NotFound(f"estimate {estimate_id}")
     return e
 
@@ -37,6 +37,13 @@ def list_estimates(user: Me, s: DB, q: str | None = None, limit: Limit = 50, off
 @router.get("/estimates/{estimate_id}")
 def get_estimate(estimate_id: int, user: Me, s: DB):
     return estimates_out(s, [guarded(lambda: _get(s, estimate_id))], user)[0]
+
+
+@router.post("/estimates/{estimate_id}/delete")
+def delete_estimate(estimate_id: int, body: VoidIn, user: Me, s: DB):
+    """Remove a quotation made by mistake (owner or worker; no money is involved). A reason is required."""
+    e = guarded(lambda: svc.delete_estimate(s, user, estimate_id, body.reason))
+    return {"id": e.id, "deleted": True}
 
 
 @router.get("/estimates/{estimate_id}/order-draft")

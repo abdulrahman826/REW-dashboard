@@ -109,6 +109,9 @@ class Estimate(Base):
     inputs: Mapped[dict] = mapped_column(JSON)   # decimals stored as strings
     results: Mapped[dict] = mapped_column(JSON)
     note: Mapped[str | None] = mapped_column(String(500))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))      # removed by mistake (soft)
+    deleted_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    delete_reason: Mapped[str | None] = mapped_column(Text)
 
 
 class Job(Base):
