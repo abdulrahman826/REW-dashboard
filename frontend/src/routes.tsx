@@ -28,6 +28,13 @@ const ScrapPage = lazy(() => import('./pages/scrap/ScrapPage'));
 const SettingsPage = lazy(() => import('./pages/settings/SettingsPage'));
 const BackupsPage = lazy(() => import('./pages/admin/BackupsPage'));
 const AuditPage = lazy(() => import('./pages/admin/AuditPage'));
+const ExpensesPage = lazy(() => import('./pages/expenses/ExpensesPage'));
+const SuppliersList = lazy(() => import('./pages/suppliers/SuppliersList'));
+const SupplierDetail = lazy(() => import('./pages/suppliers/SupplierDetail'));
+const WorkersList = lazy(() => import('./pages/workers/WorkersList'));
+const WorkerDetail = lazy(() => import('./pages/workers/WorkerDetail'));
+const SalaryPeriodPage = lazy(() => import('./pages/workers/SalaryPeriodPage'));
+const DrawingsPage = lazy(() => import('./pages/drawings/DrawingsPage'));
 
 export function AppRoutes() {
   return (
@@ -78,6 +85,55 @@ export function AppRoutes() {
             element={
               <RequireRole role="owner">
                 <ReportsPage />
+              </RequireRole>
+            }
+          />
+          <Route path="expenses" element={<ExpensesPage />} />
+          <Route
+            path="suppliers"
+            element={
+              <RequireRole role="owner">
+                <SuppliersList />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="suppliers/:id"
+            element={
+              <RequireRole role="owner">
+                <SupplierDetail />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="workers"
+            element={
+              <RequireRole role="owner">
+                <WorkersList />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="workers/:id"
+            element={
+              <RequireRole role="owner">
+                <WorkerDetail />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="salary/:id"
+            element={
+              <RequireRole role="owner">
+                <SalaryPeriodPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="drawings"
+            element={
+              <RequireRole role="owner">
+                <DrawingsPage />
               </RequireRole>
             }
           />

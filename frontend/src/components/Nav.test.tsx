@@ -53,6 +53,10 @@ describe('Nav', () => {
       '/estimates',
       '/customers',
       '/payments',
+      '/expenses',
+      '/suppliers',
+      '/workers',
+      '/drawings',
       '/reports',
       '/scrap',
       '/settings',
@@ -60,6 +64,12 @@ describe('Nav', () => {
       '/audit',
       '/account',
     ]);
+  });
+
+  it('a worker sees Expenses (entry) but never Suppliers, Workers or Owner drawings', () => {
+    const owner = (to: string) => NAV_ITEMS.find((i) => i.to === to)?.ownerOnly;
+    expect(owner('/expenses')).toBeFalsy();
+    for (const to of ['/suppliers', '/workers', '/drawings']) expect(owner(to)).toBe(true);
   });
 
   it('Reports and Scrap sales are owner only, the Dashboard is open to both', () => {

@@ -48,6 +48,12 @@ describe('landing page and owner-only routes', () => {
     '/settings',
     '/backups',
     '/audit',
+    '/suppliers',
+    '/suppliers/1',
+    '/workers',
+    '/workers/1',
+    '/salary/1',
+    '/drawings',
     '/print/report?start=2026-10-01&end=2026-11-01&granularity=day',
   ])('a direct URL to %s shows "Owner only" to the assistant and asks the API for nothing', async (route) => {
     const { calls } = stubApi(api('assistant'));
