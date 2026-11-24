@@ -30,6 +30,7 @@ import { todayISO } from '../../lib/dates';
 import { formatDate } from '../../lib/format';
 import { submitErrorMessage } from '../../lib/idempotency';
 import { AddItemDialog, AdjustDialog, CountDialog } from './InventoryDialogs';
+import { ReviewTab } from './ReviewTab';
 
 export default function InventoryPage() {
   const { isOwner } = useAuth();
@@ -63,6 +64,7 @@ export default function InventoryPage() {
             { id: 'stock', label: 'Stock', content: <StockTab /> },
             { id: 'movements', label: 'Movements', content: <MovementsTab /> },
             { id: 'opening', label: 'Opening stock', content: <OpeningTab /> },
+            { id: 'review', label: 'Needs review', content: <ReviewTab /> },
             { id: 'materials', label: 'Materials', content: <MaterialsTab /> },
           ]}
         />

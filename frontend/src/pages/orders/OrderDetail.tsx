@@ -28,6 +28,7 @@ import { PaymentsTable } from '../payments/PaymentsTable';
 import { VoidPaymentDialog } from '../payments/VoidPaymentDialog';
 import { CompleteOrderDialog } from './CompleteOrderDialog';
 import { advanceRoomPaise, isBilled, isOpenOrder, LIFECYCLE_LABEL, statusChip } from './lifecycle';
+import { MaterialCard } from './MaterialCard';
 import { OrderProgress } from './OrderProgress';
 
 const ACTION_LABEL: Record<string, string> = {
@@ -352,6 +353,10 @@ function OrderView({ orderId }: { orderId: number }) {
             onVoid={isOwner ? setVoiding : undefined}
           />
         </section>
+
+        {job.lifecycle !== 'legacy' && job.kind === 'cut' ? (
+          <MaterialCard jobId={job.id} lifecycle={job.lifecycle} finishedKg={job.final_weight_kg ?? null} />
+        ) : null}
 
         <section className="card no-print" aria-label="Progress">
           <h2>Progress</h2>

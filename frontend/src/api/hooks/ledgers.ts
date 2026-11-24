@@ -24,6 +24,10 @@ import type {
 } from '../ledgerTypes';
 import type {
   BillLineOut,
+  JobMaterial,
+  NeedsReview,
+  OffcutOut,
+  ShortageOut,
   InventoryItemOut,
   InventoryList,
   MaterialOut,
@@ -168,7 +172,9 @@ export function useDrawings(query: { start?: string; end?: string; include_voide
 }
 
 // ---------------------------------------------------------------- inventory (quantities for everyone, cost for the owner)
-export function useInventoryItems(params: { q?: string; low_only?: boolean; include_inactive?: boolean } = {}) {
+export function useInventoryItems(
+  params: { q?: string; low_only?: boolean; include_inactive?: boolean } = {},
+) {
   return useQuery({
     queryKey: ['inventory', 'items', params],
     queryFn: () => api.get<InventoryList>('/inventory/items', { ...params }),
@@ -207,5 +213,36 @@ export function useBillLines(purchaseId: number | null) {
     queryKey: ['bills', 'lines', purchaseId],
     queryFn: () => api.get<{ items: BillLineOut[] }>(`/purchases/${purchaseId}/lines`),
     enabled: purchaseId !== null,
+  });
+}
+
+// ---------------------------------------------------------------- material for an order, and the owner's review
+export function useJobMaterial(jobId: number, enabled = true) {
+  return useQuery({
+    queryKey: ['inventory', 'job', jobId],
+    queryFn: () => api.get<JobMaterial>(`/jobs/${jobId}/material`),
+    enabled,
+  });
+}
+export function useShortages(enabled = true) {
+  return useQuery({
+    queryKey: ['inventory', 'shortages'],
+    queryFn: () => api.get<{ items: ShortageOut[]; total: number }>('/inventory/shortages'),
+    enabled,
+  });
+}
+export function useOffcuts(enabled = true) {
+  return useQuery({
+    queryKey: ['inventory', 'offcuts'],
+    queryFn: () =>
+      api.get<{ items: OffcutOut[]; total: number }>('/inventory/offcuts', { provisional_only: true }),
+    enabled,
+  });
+}
+export function useNeedsReview(enabled = true) {
+  return useQuery({
+    queryKey: ['inventory', 'needs-review'],
+    queryFn: () => api.get<NeedsReview>('/inventory/needs-review'),
+    enabled,
   });
 }

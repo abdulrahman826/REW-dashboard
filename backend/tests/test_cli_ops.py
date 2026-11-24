@@ -1,4 +1,5 @@
 """CLI operations commands, run as real subprocesses against tmp_path only."""
+from rinaaz.db import SCHEMA_VERSION
 import json
 import os
 import signal
@@ -45,7 +46,7 @@ def run(home, *args, stdin=None, env_extra=None):
 def test_init_db_is_idempotent(home):
     first, second = run(home, "init-db"), run(home, "init-db")
     assert first.returncode == second.returncode == 0, first.stderr + second.stderr
-    assert "schema version 7" in first.stdout and first.stdout == second.stdout
+    assert f"schema version {SCHEMA_VERSION}" in first.stdout and first.stdout == second.stdout
     assert (home / "data" / "r.db").is_file()
 
 
@@ -85,7 +86,7 @@ def test_doctor_ok_and_never_prints_secret(home):
     run(home, "backup")
     out = run(home, "doctor")
     assert out.returncode == 0, out.stdout + out.stderr
-    assert SECRET not in out.stdout + out.stderr and "schema version 7" in out.stdout
+    assert SECRET not in out.stdout + out.stderr and f"schema version {SCHEMA_VERSION}" in out.stdout
     assert "[FAIL]" not in out.stdout and "newest backup" in out.stdout
 
 

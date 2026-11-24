@@ -6,7 +6,7 @@ statement, a salary, a supplier or a drawing. Per-user switches are deferred (RD
 access is revoked by deactivating the account."""
 
 SHARED = {
-    "orders", "payments.record", "expenses.write", "inventory.view_qty",       # what a worker may do
+    "orders", "payments.record", "expenses.write", "inventory.view_qty", "inventory.issue", "inventory.closeout",       # what a worker may do
 }
 OWNER_ONLY = {
     "payments.void", "expenses.void", "expenses.manage_categories", "expenses.history", "expenses.totals",

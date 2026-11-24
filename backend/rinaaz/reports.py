@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from rinaaz import scrap
-from rinaaz.models import Job, Payment, ScrapSale
+from rinaaz.models import Job, Payment, ScrapSale, ScrapMovement
 from rinaaz.payments import BILLED, LIVE, dues, list_payments, paid_by_job, period_credit_moves
 
 ZERO = Decimal(0)
@@ -96,6 +96,7 @@ def summary(s: Session, start: date, end: date) -> dict:
     totals = dues(s, limit=1)                                                # all-time outstanding and credit
     made = sum((w for w in s.scalars(select(Job.waste_kg).where(Job.deleted_at.is_(None), Job.kind == "cut",
                                                                   Job.waste_kg.is_not(None))) if w > 0), ZERO)
+    made += sum(s.scalars(select(ScrapMovement.kg)), ZERO)                  # scrap recorded by job closeouts (net of reclassification)
     on_hand = max(made - scrap.sold_totals(s)[0], ZERO)
     due = a["billed"] - a["paid_on_orders"]
     moves = period_credit_moves(s, start, max(start, end))

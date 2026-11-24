@@ -62,7 +62,11 @@ OWNER_ONLY_ROUTES = {("POST", "/api/payments/{payment_id}/void"), ("POST", "/api
         ("GET", "/inventory/counts"), ("GET", "/inventory/counts/{count_id}"), ("GET", "/inventory/opening"),
         ("POST", "/inventory/opening"), ("PUT", "/inventory/opening/{session_id}/lines"),
         ("POST", "/inventory/opening/{session_id}/finalize"), ("GET", "/purchases/{purchase_id}/lines"),
-        ("POST", "/purchases/{purchase_id}/lines")]}
+        ("POST", "/purchases/{purchase_id}/lines"),
+        # phase 6: shortages, offcuts and reclassification are the owner's (a worker may read, issue, damage and close out)
+        ("GET", "/inventory/shortages"), ("POST", "/inventory/shortages/{shortage_id}/resolve"), ("GET", "/inventory/offcuts"),
+        ("POST", "/inventory/offcuts/{offcut_id}/weigh"), ("POST", "/inventory/offcuts/{offcut_id}/to-scrap"),
+        ("POST", "/jobs/{job_id}/scrap-to-offcut"), ("GET", "/inventory/needs-review")]}
 H = lambda key: {"Idempotency-Key": key}                                                       # noqa: E731
 # placeholders whose meaning differs per route: template -> {placeholder: ids key}
 ALIAS = {
@@ -74,8 +78,12 @@ ALIAS = {
     "/api/worker-advances/{advance_id}/void": {"advance_id": "worker_advance_id"},
     "/api/salary-periods/{period_id}/close": {"period_id": "closable_period_id"},
     "/api/salary-payments/{payment_id}/void": {"payment_id": "salary_payment_id"},
+    **{f"/api/jobs/{{job_id}}/{tail}": {"job_id": "mat_job_a"} for tail in ("material", "issue", "damage", "closeout")},
+    "/api/jobs/{job_id}/scrap-to-offcut": {"job_id": "mat_job_b"},
+    "/api/inventory/offcuts/{offcut_id}/weigh": {"offcut_id": "offcut_irregular_id"},
+    "/api/inventory/offcuts/{offcut_id}/to-scrap": {"offcut_id": "offcut_regular_id"},
 }
-LEDGER_PLAIN = ("material_id", "item_id", "count_id", "session_id", "supplier_id", "purchase_id", "advance_id", "allocation_id", "expense_id", "category_id", "worker_id",
+LEDGER_PLAIN = ("shortage_id", "material_id", "item_id", "count_id", "session_id", "supplier_id", "purchase_id", "advance_id", "allocation_id", "expense_id", "category_id", "worker_id",
                 "period_id", "adjustment_id", "recovery_id", "drawing_id")
 
 
@@ -110,16 +118,36 @@ def _ledger_ids(owner):
     draw = post("/api/drawings", {"amount_rupees": 100})
     mat = owner.post("/api/inventory/materials", json={"name": "Test Fixture Alloy", "density": 7.85}).json()
     item = owner.post("/api/inventory/items", json={"material_id": mat["id"], "thickness_mm": 2, "length_in": 96, "width_in": 48}).json()
-    small = bill("FX-3", 2000)
-    post(f"/api/purchases/{small['id']}/lines", {"lines": [{"item_id": item["id"], "billing_unit": "sheet", "billed_qty": 1,
-                                                          "unit_price": 2000, "received_sheets": 1}]})
-    count = post("/api/inventory/counts", {"lines": [{"item_id": item["id"], "counted_qty": 1}]})
+    small = bill("FX-3", 6000)
+    post(f"/api/purchases/{small['id']}/lines", {"lines": [{"item_id": item["id"], "billing_unit": "sheet", "billed_qty": 3,
+                                                          "unit_price": 2000, "received_sheets": 3}]})
+    count = post("/api/inventory/counts", {"lines": [{"item_id": item["id"], "counted_qty": 3}]})
+
+    def running_order():
+        est = owner.post("/api/estimates", json={**EST, "customer_name": "Test Customer A"}).json()
+        oid = post(f"/api/estimates/{est['id']}/confirm", {})["order"]["id"]
+        owner.post(f"/api/jobs/{oid}/start")
+        return oid
+    job_b = running_order()                      # one sheet issued and closed out: two offcuts (one unweighed) and scrap
+    post(f"/api/jobs/{job_b}/issue", {"item_id": item["id"], "qty": 1})
+    closed = post(f"/api/jobs/{job_b}/closeout", {"finished_weight_kg": 10, "leftovers": [
+        {"kind": "offcut", "source_item_id": item["id"], "length_in": 10, "width_in": 10, "weight_measured_kg": 1},
+        {"kind": "offcut", "source_item_id": item["id"], "length_in": 20, "width_in": 20, "irregular": True},
+        {"kind": "scrap", "weight_kg": 1}]})
+    job_a = running_order()                      # attempts 3 sheets with 2 recorded: one shortage
+    post(f"/api/jobs/{job_a}/issue", {"item_id": item["id"], "qty": 3})
+    shortage = owner.get(f"/api/jobs/{job_a}/material").json()["shortages"][0]
+    restock = bill("FX-4", 10000)                # five sheets back in stock, so a worker's damage or issue is covered
+    post(f"/api/purchases/{restock['id']}/lines", {"lines": [{"item_id": item["id"], "billing_unit": "sheet", "billed_qty": 5,
+                                                            "unit_price": 2000, "received_sheets": 5}]})
     return dict(supplier_id=sup["id"], purchase_id=main["id"], void_purchase_id=doomed["id"], supplier_payment_id=spay["id"],
                 advance_id=adv["id"], void_advance_id=adv_void["id"], allocation_id=alloc["id"], elec_id=elec,
                 expense_id=exp["id"], void_expense_id=exp_void["id"], expense_payment_id=epay["id"], category_id=cat["id"],
                 worker_id=worker["id"], period_id=period, closable_period_id=closable, adjustment_id=adj["id"],
                 worker_advance_id=wadv_void["id"], recovery_id=rec["id"], salary_payment_id=salpay["id"], drawing_id=draw["id"],
-                material_id=mat["id"], item_id=item["id"], count_id=count["id"], session_id=1)   # the route table makes opening stock 1
+                material_id=mat["id"], item_id=item["id"], count_id=count["id"], session_id=1, mat_job_a=job_a, mat_job_b=job_b,
+                shortage_id=shortage["id"], offcut_regular_id=next(o["id"] for o in closed["offcuts"] if not o["irregular"]),
+                offcut_irregular_id=next(o["id"] for o in closed["offcuts"] if o["irregular"]))   # the route table makes opening stock 1
 
 SCRAP = {"sold_on": "2026-10-21", "weight_kg": 1.5, "amount_rupees": 90, "buyer": "Test Buyer"}
 PASSWORDS = {"owner": "ownerpass1", "assistant": "asstpass12"}
@@ -317,7 +345,7 @@ def routes(ids, role="owner"):
         ("GET", "/api/inventory/movements", {}),
         ("POST", "/api/inventory/adjustments", {"json": {"item_id": ids["item_id"], "kind": "plus", "qty": 1, "reason": "found"},
                                                "headers": H("route-adjust")}),
-        ("POST", "/api/inventory/counts", {"json": {"lines": [{"item_id": ids["item_id"], "counted_qty": 7, "reason": "recount"}]},
+        ("POST", "/api/inventory/counts", {"json": {"lines": [{"item_id": ids["item_id"], "counted_qty": 11}]},
                                           "headers": H("route-count")}),
         ("GET", "/api/inventory/counts", {}),
         ("GET", "/api/inventory/counts/{count_id}", {}),
@@ -325,6 +353,20 @@ def routes(ids, role="owner"):
         ("POST", "/api/inventory/opening", {"json": {"count_date": "2026-10-21"}}),
         ("PUT", "/api/inventory/opening/{session_id}/lines", {"json": {"lines": [{"item_id": ids["item_id"], "qty": 3}]}}),
         ("POST", "/api/inventory/opening/{session_id}/finalize", {}),
+        ("GET", "/api/jobs/{job_id}/material", {}),
+        ("POST", "/api/jobs/{job_id}/issue", {"json": {"item_id": ids["item_id"], "qty": 1}, "headers": H("route-issue")}),
+        ("POST", "/api/jobs/{job_id}/damage", {"json": {"item_id": ids["item_id"], "qty": 1, "reason": "dropped"},
+                                               "headers": H("route-damage")}),
+        ("POST", "/api/jobs/{job_id}/closeout", {"json": {"finished_weight_kg": 10, "leftovers": []}, "headers": H("route-closeout")}),
+        ("GET", "/api/inventory/shortages", {}),
+        ("POST", "/api/inventory/shortages/{shortage_id}/resolve",
+         {"json": {"action": "no_cost_material", "qty": 1, "reason": "customer supplied"}, "headers": H("route-resolve")}),
+        ("GET", "/api/inventory/offcuts", {}),
+        ("POST", "/api/inventory/offcuts/{offcut_id}/weigh", {"json": {"weight_kg": 2, "reason": "weighed"}}),
+        ("POST", "/api/inventory/offcuts/{offcut_id}/to-scrap", {"json": {"reason": "too small"}}),
+        ("POST", "/api/jobs/{job_id}/scrap-to-offcut", {"json": {"source_item_id": ids["item_id"], "length_in": 5, "width_in": 5,
+                                                                "weight_measured_kg": 0.2, "reason": "usable"}}),
+        ("GET", "/api/inventory/needs-review", {}),
         ("POST", "/api/logout", {}),
     ]
     out = []
@@ -375,7 +417,7 @@ def test_assistant_matrix(api_asst, api_owner, ids):
             if leaked_keys(r.json()):
                 bad.append((method, path, "leaks", leaked_keys(r.json())))
     assert bad == []
-    assert ok == 36      # +1: GET /dashboard; +4: lifecycle; +6: expenses; +2: item list and item detail (quantities only)
+    assert ok == 40      # +1 dashboard; +4 lifecycle; +6 expenses; +2 item quantities; +4 material: view, issue, damage, closeout
     assert api_owner.get(f"/api/jobs/{ids['doomed_id']}").status_code == 200  # forbidden delete did nothing
 
 

@@ -23,7 +23,7 @@ def cust(session):
 
 
 def test_schema_version_written(session):
-    assert SCHEMA_VERSION == 7
+    assert SCHEMA_VERSION == 8
     assert session.get(Meta, "schema_version").value == str(SCHEMA_VERSION)
 
 

@@ -691,3 +691,144 @@ class StockMovement(Base):
         CheckConstraint("total_cost_paise IS NULL OR (qty > 0) = (total_cost_paise >= 0) OR total_cost_paise = 0",
                         name="ck_movement_sign"),
     )
+
+
+# ---------------------------------------------------------------- phase 6: job material, shortages, offcuts, scrap
+class StockShortage(Base):
+    """Immutable: a worker issued more than the recorded stock. The shortage never touches the ledger and has no cost."""
+    __tablename__ = "stock_shortages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("inventory_items.id"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id"), index=True)
+    issued_on: Mapped[date] = mapped_column(Date)
+    attempted_qty: Mapped[int] = mapped_column(Integer)
+    covered_qty: Mapped[int] = mapped_column(Integer)
+    shortage_qty: Mapped[int] = mapped_column(Integer)
+    note: Mapped[str | None] = mapped_column(Text)
+    recorded_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("attempted_qty > 0", name="ck_shortage_attempted"),
+                      CheckConstraint("covered_qty >= 0", name="ck_shortage_covered"),
+                      CheckConstraint("shortage_qty > 0", name="ck_shortage_qty"),
+                      CheckConstraint("attempted_qty = covered_qty + shortage_qty", name="ck_shortage_sum"))
+
+
+class StockShortageResolution(Base):
+    """Append-only, owner only. A mistaken resolution is undone by a `reversal` row, never edited."""
+    __tablename__ = "stock_shortage_resolutions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    shortage_id: Mapped[int] = mapped_column(ForeignKey("stock_shortages.id"), index=True)
+    action: Mapped[str] = mapped_column(String(16))
+    qty: Mapped[int] = mapped_column(Integer)
+    unit_cost_paise: Mapped[int | None] = mapped_column(Integer)
+    valuation_basis: Mapped[str | None] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text)
+    resulting_movement_ids: Mapped[list | None] = mapped_column(JSON)
+    reverses_resolution_id: Mapped[int | None] = mapped_column(ForeignKey("stock_shortage_resolutions.id"))
+    resolved_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    resolved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("action in ('stock_found','owner_valuation','no_cost_material','entry_error','reversal')",
+                                      name="ck_resolution_action"),
+                      CheckConstraint("qty > 0", name="ck_resolution_qty"),
+                      CheckConstraint("unit_cost_paise IS NULL OR unit_cost_paise >= 0", name="ck_resolution_cost"))
+
+
+class JobMaterialCloseout(Base):
+    """One per job. Recalculated while provisional; frozen once final (trigger)."""
+    __tablename__ = "job_material_closeouts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id"), unique=True)
+    issued_weight_kg: Mapped[Decimal] = mapped_column(DecStr)
+    finished_weight_kg: Mapped[Decimal] = mapped_column(DecStr)
+    offcut_weight_kg: Mapped[Decimal] = mapped_column(DecStr)
+    scrap_weight_kg: Mapped[Decimal] = mapped_column(DecStr)
+    unaccounted_kg: Mapped[Decimal] = mapped_column(DecStr)
+    issued_cost_paise: Mapped[int] = mapped_column(Integer)
+    offcut_value_paise: Mapped[int] = mapped_column(Integer)
+    material_cost_paise: Mapped[int] = mapped_column(Integer)
+    unvalued_qty: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(11))
+    provisional_reasons: Mapped[list | None] = mapped_column(JSON)
+    needs_review: Mapped[bool] = mapped_column(default=False)
+    closed_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    closed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("status in ('provisional','final')", name="ck_closeout_status"),)
+
+
+class OffcutRecord(Base):
+    """A reusable leftover recorded at closeout. Never edited: later weighing is an OffcutValuationEvent."""
+    __tablename__ = "offcut_records"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("inventory_items.id"), index=True)
+    offcut_movement_id: Mapped[int] = mapped_column(ForeignKey("stock_movements.id"))
+    origin_job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id"), index=True)
+    origin_closeout_id: Mapped[int | None] = mapped_column(ForeignKey("job_material_closeouts.id"))
+    origin_item_id: Mapped[int] = mapped_column(ForeignKey("inventory_items.id"))
+    length_in: Mapped[Decimal] = mapped_column(DecStr)
+    width_in: Mapped[Decimal] = mapped_column(DecStr)
+    irregular: Mapped[bool] = mapped_column(default=False)
+    weight_calc_kg: Mapped[Decimal | None] = mapped_column(DecStr)
+    density_used: Mapped[Decimal] = mapped_column(DecStr)
+    weight_measured_kg: Mapped[Decimal | None] = mapped_column(DecStr)
+    weight_basis: Mapped[str] = mapped_column(String(10))
+    measurement_note: Mapped[str | None] = mapped_column(Text)
+    issued_cost_paise: Mapped[int] = mapped_column(Integer)
+    issued_weight_kg: Mapped[Decimal] = mapped_column(DecStr)
+    allocation_basis: Mapped[str] = mapped_column(String(12), default="weight_share")
+    allocated_cost_paise: Mapped[int] = mapped_column(Integer)
+    valuation_status: Mapped[str] = mapped_column(String(11))
+    provisional_reason: Mapped[str | None] = mapped_column(Text)
+    recorded_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("weight_basis in ('calculated','measured')", name="ck_offcut_basis"),
+                      CheckConstraint("allocation_basis in ('weight_share')", name="ck_offcut_allocation"),
+                      CheckConstraint("allocated_cost_paise >= 0", name="ck_offcut_cost"),
+                      CheckConstraint("valuation_status in ('final','provisional')", name="ck_offcut_status"))
+
+
+class OffcutValuationEvent(Base):
+    """Append-only: the owner's weighing of a provisional offcut. Item value = movements + these deltas."""
+    __tablename__ = "offcut_valuation_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    offcut_id: Mapped[int] = mapped_column(ForeignKey("offcut_records.id"), index=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("inventory_items.id"), index=True)
+    old_weight_kg: Mapped[Decimal | None] = mapped_column(DecStr)
+    new_weight_kg: Mapped[Decimal] = mapped_column(DecStr)
+    old_value_paise: Mapped[int] = mapped_column(Integer)
+    new_value_paise: Mapped[int] = mapped_column(Integer)
+    delta_paise: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(Text)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ScrapMovement(Base):
+    """Scrap has no book value; selling it (scrap_sales) is the only income."""
+    __tablename__ = "scrap_movements"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    moved_on: Mapped[date] = mapped_column(Date)
+    kg: Mapped[Decimal] = mapped_column(DecStr)
+    source: Mapped[str] = mapped_column(String(11))
+    job_id: Mapped[int | None] = mapped_column(ForeignKey("jobs.id"), index=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("source in ('job_closeout','general','reclass')", name="ck_scrap_source"),)
+
+
+class LeftoverClassification(Base):
+    """Append-only: who decided a leftover is an offcut or scrap, and every later correction (owner only)."""
+    __tablename__ = "leftover_classifications"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    closeout_id: Mapped[int] = mapped_column(ForeignKey("job_material_closeouts.id"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id"))
+    offcut_record_id: Mapped[int | None] = mapped_column(ForeignKey("offcut_records.id"))
+    scrap_movement_id: Mapped[int | None] = mapped_column(ForeignKey("scrap_movements.id"))
+    kind_before: Mapped[str | None] = mapped_column(String(6))
+    kind_after: Mapped[str] = mapped_column(String(6))
+    weight_kg: Mapped[Decimal] = mapped_column(DecStr)
+    initial: Mapped[bool] = mapped_column(default=True)
+    reason: Mapped[str | None] = mapped_column(Text)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    role_at_time: Mapped[str] = mapped_column(String(16))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("kind_after in ('offcut','scrap')", name="ck_classification_kind"),)

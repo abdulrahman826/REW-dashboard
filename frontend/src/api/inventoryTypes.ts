@@ -95,3 +95,77 @@ export const MOVEMENT_LABEL: Record<string, string> = {
   reclass_out: 'Reclassified out',
   reclass_in: 'Reclassified in',
 };
+
+export interface ShortageOut {
+  id: number;
+  job_id: number;
+  order_no?: number | null;
+  item_id: number;
+  item: string | null;
+  issued_on: string;
+  attempted_qty: number;
+  covered_qty: number;
+  shortage_qty: number;
+  open_qty: number;
+  note: string | null;
+  /** owner only */
+  resolutions?: {
+    id: number;
+    action: string;
+    qty: number;
+    unit_cost_paise: number | null;
+    valuation_basis: string | null;
+    reason: string;
+    reverses_resolution_id: number | null;
+  }[];
+}
+export interface CloseoutOut {
+  id: number;
+  job_id: number;
+  status: 'provisional' | 'final';
+  provisional: boolean;
+  reasons: string[];
+  needs_review: boolean;
+  issued_weight_kg: number;
+  finished_weight_kg: number;
+  offcut_weight_kg: number;
+  scrap_weight_kg: number;
+  unaccounted_kg: number;
+  unvalued_qty: number;
+  /** owner only */
+  issued_cost_paise?: number;
+  offcut_value_paise?: number;
+  material_cost_paise?: number;
+}
+export interface OffcutOut {
+  id: number;
+  item: string | null;
+  job_id: number;
+  length_in: number;
+  width_in: number;
+  irregular: boolean;
+  weight_calc_kg: number | null;
+  weight_measured_kg: number | null;
+  weight_basis: 'calculated' | 'measured';
+  provisional: boolean;
+  provisional_reason: string | null;
+  value_paise: number;
+}
+export interface JobMaterial {
+  job_id: number;
+  issued: { item_id: number; item: string | null; qty: number }[];
+  shortages: ShortageOut[];
+  open_shortage_qty: number;
+  closeout: CloseoutOut | null;
+  /** owner only */
+  issued_cost_paise?: number;
+  unpriced_qty?: number;
+  damage_paise?: number;
+  offcuts?: OffcutOut[];
+}
+export interface NeedsReview {
+  open_shortages: number;
+  provisional_offcuts: number;
+  provisional_closeouts: number;
+  total: number;
+}

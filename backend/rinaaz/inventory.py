@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from rinaaz import calc
 from rinaaz import ledger as lg
 from rinaaz import services as svc
-from rinaaz.models import (InventoryItem, Material, MaterialDensityHistory, OpeningStockLine, OpeningStockSession, Purchase,
+from rinaaz.models import (InventoryItem, Material, MaterialDensityHistory, OffcutValuationEvent, OpeningStockLine, OpeningStockSession, Purchase,
                            PurchaseLine, StockCount, StockCountLine, StockMovement, User)
 
 NEEDS_REASON = ("adjust_plus", "adjust_minus", "damage_general", "damage_job", "count_correction")
@@ -164,6 +164,10 @@ def stock_of(s: Session, item_ids) -> dict[int, Stock]:
                      .where(StockMovement.item_id.in_(list(out))).group_by(StockMovement.item_id)).all()
     for item_id, qty, pq, value in rows:
         out[item_id] = Stock(int(qty or 0), int(pq or 0), int(value or 0))
+    # an owner's weighing of a provisional offcut changes the value of its item without moving a unit (spec C.5a rule 5)
+    for item_id, delta in s.execute(select(OffcutValuationEvent.item_id, func.sum(OffcutValuationEvent.delta_paise))
+                                    .where(OffcutValuationEvent.item_id.in_(list(out))).group_by(OffcutValuationEvent.item_id)):
+        out[item_id].value += int(delta or 0)
     return out
 
 
