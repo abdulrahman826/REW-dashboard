@@ -34,6 +34,7 @@ OWNER_ONLY_ROUTES = {("POST", "/api/payments/{payment_id}/void"), ("POST", "/api
                      ("GET", "/api/audit"), ("GET", "/api/backups"), ("POST", "/api/backups"),
                      ("GET", "/api/backups/{backup_name}/download"),
                      ("POST", "/api/jobs/{job_id}/cancel"), ("POST", "/api/jobs/{job_id}/mark-completed"),
+                     ("POST", "/api/jobs/{job_id}/adjust-bill"),
                      ("GET", "/api/customers/{customer_id}/credit-moves"), ("POST", "/api/customers/{customer_id}/refunds"),
                      ("POST", "/api/customers/{customer_id}/forfeitures"), ("POST", "/api/refunds/{refund_id}/void"),
                      ("POST", "/api/forfeitures/{forfeiture_id}/void")} | {
@@ -287,6 +288,7 @@ def routes(ids, role="owner"):
         ("POST", "/api/jobs/{job_id}/complete", {"json": {"final_weight_kg": 9.5}}),
         ("POST", "/api/jobs/{job_id}/cancel", {"json": {"reason": "customer changed mind"}}),
         ("POST", "/api/jobs/{job_id}/mark-completed", {"json": {}}),
+        ("POST", "/api/jobs/{job_id}/adjust-bill", {"json": {"adjustment_rupees": 0}}),
         ("GET", "/api/reports/summary", {"params": {"start": "2026-10-01", "end": "2026-11-01"}}),
         ("GET", "/api/reports/weekly", {"params": {"start": "2026-10-01"}}),
         ("GET", "/api/reports/monthly", {"params": {"year": 2026}}),

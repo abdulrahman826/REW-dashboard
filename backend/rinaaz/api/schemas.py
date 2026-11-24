@@ -126,6 +126,11 @@ class CompleteIn(BaseModel):
     completed_on: date | None = None
 
 
+class AdjustBillIn(BaseModel):
+    adjustment_rupees: Adjustment                     # negative = discount, 0 = remove the adjustment
+    note: Note | None = None                          # required when the adjustment is not 0
+
+
 class MarkCompletedIn(BaseModel):
     completed_on: date | None = None
 

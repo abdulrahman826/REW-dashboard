@@ -297,10 +297,10 @@ function EstimatorForm({ reference, isOwner, initial, rateLabel, notices }: Prop
               )}
             </FormField>
             <FormField
-              label="Loss share (%)"
+              label="Waste (%)"
               required
               error={errorOf('lossPercent')}
-              hint="Share of the sheet lost in cutting. 30 is the usual value."
+              hint="Percentage of the total sheet weight (all pieces together, not one piece) lost in cutting. 30 is the usual value."
             >
               {(p) => (
                 <NumberField

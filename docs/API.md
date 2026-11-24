@@ -58,6 +58,7 @@ Session lifetime: `RINAAZ_SESSION_HOURS` (default 12), absolute from login; afte
 | `GET /jobs/{id}/events` | user | the order's life, oldest first: `{items:[{id, at, user, kind ('confirmed'\|'status'\|'bill_changed'\|'spec_change'\|'note'\|'cancelled'), from_status, to_status, details}], total}` (no cost or margin in `details`) |
 | `POST /jobs/{id}/start` | user | pending -> in progress; 422 naming the reason for any other state |
 | `POST /jobs/{id}/complete` `{final_weight_kg, final_price_per_kg?, bill_adjustment_rupees?, bill_note?, completed_on?}` | user | in progress -> completed: sets the final bill (weight x price, whole rupees, plus the adjustment). An adjustment is **owner only** (403 for a worker) and needs a note. Advances stay linked; cash above a lower bill becomes credit. `PATCH /jobs/{id}` on a pending or in-progress order accepts only order_date, sizes, thickness, pieces, price_per_kg, payment_mode_id, notes (each spec change is an event); a cancelled order cannot be edited |
+| `POST /jobs/{id}/adjust-bill` `{adjustment_rupees, note?}` | owner | completed cut order: a whole-rupee discount (negative) or extra charge on the calculated bill; **replaces** any earlier one, 0 removes it, a note is required when not 0, the bill cannot go below 0; payments above a lowered bill become customer credit; writes a `bill_changed` event and an audit row -> the order |
 | `POST /jobs/{id}/cancel` `{reason}` | owner | pending or in progress -> cancelled; advances become customer credit -> the order plus `advance_to_credit_paise` |
 | `POST /jobs/{id}/mark-completed` `{completed_on?}` | owner | a legacy order -> completed; nothing else changes |
 | `GET /jobs/prefill` | owner | `{sheet_cost_per_kg, scrap_per_kg, source:"last_order"\|"settings"\|null, from_order_no}` |
@@ -137,7 +138,7 @@ Money amounts in request bodies are `amount_rupees` (a decimal with at most two 
 | `POST /expense-categories`, `PATCH /expense-categories/{id}` | add, rename, switch off (payroll headings refused) |
 | `GET /expenses/payroll-lookalikes` | entries whose description looks like salary/wage/bonus/incentive/advance |
 | `POST /expenses/{id}/void`, `POST /expense-payments/{id}/void` | void an entry or one of its payments |
-| `GET/POST /workers`, `GET/PATCH /workers/{id}`, `POST /workers/{id}/salary` | profiles; a salary change adds a history row |
+| `GET/POST /workers`, `GET/PATCH /workers/{id}`, `POST /workers/{id}/salary` | profiles; a salary change adds a history row. `PATCH {left_on, active}` marks a worker as left (`active:false`; hidden from the default list, no salary generated for later months) or back (`left_on:null, active:true`); history is never erased |
 | `POST /workers/{id}/advances`, `POST /worker-advances/{id}/void` | advances to a worker |
 | `POST /salary-periods/generate` `{period: "2026-11"}`, `GET /salary-periods?period=`, `GET /salary-periods/{id}`, `POST /salary-periods/{id}/close` | the monthly salary lines; figures: `base, bonus, incentive, deduction, recovered, paid, cost, payable, outstanding` (paise) |
 | `POST /salary-periods/{id}/adjustments` `{kind: bonus|incentive|deduction, amount_rupees, reason}`, `POST /salary-adjustments/{id}/void` | adjustments |

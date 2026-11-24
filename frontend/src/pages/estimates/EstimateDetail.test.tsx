@@ -36,7 +36,7 @@ describe('EstimateDetail', () => {
     expect(within(results).getByText('25.140 kg')).toBeInTheDocument();
     expect(within(results).getByText('17.598 kg')).toBeInTheDocument();
     expect(within(results).getByText('₹3,519.54')).toBeInTheDocument();
-    expect(within(results).getByText('Estimated scrap value (unrealized)')).toBeInTheDocument();
+    expect(within(results).getByText('Unsold scrap value (estimate)')).toBeInTheDocument();
     expect(within(results).getByText('₹251.97')).toBeInTheDocument();
     expect(within(results).queryByText(/profit/i, { selector: 'dt' })).not.toBeInTheDocument();
   });

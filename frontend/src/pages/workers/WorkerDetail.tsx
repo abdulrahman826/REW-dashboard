@@ -21,7 +21,9 @@ import { StatusBadge, Struck, VoidDialog, useVoidTarget } from '../ledgerUi';
 export default function WorkerDetail() {
   const id = Number(useParams().id);
   const query = useWorker(id);
-  const [dialog, setDialog] = useState<'advance' | 'salary' | null>(null);
+  const [dialog, setDialog] = useState<'advance' | 'salary' | 'left' | null>(null);
+  const toast = useToast();
+  const ledger = useLedger();
   const [voidTarget, setVoidTarget] = useVoidTarget();
   const w = query.data;
   if (query.isPending) return <Spinner />;
@@ -69,6 +71,28 @@ export default function WorkerDetail() {
             <button type="button" className="btn btn-primary" onClick={() => setDialog('advance')}>
               Give advance
             </button>
+            {w.active ? (
+              <button type="button" className="btn" onClick={() => setDialog('left')}>
+                Worker left the shop
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn"
+                disabled={ledger.isPending}
+                onClick={() =>
+                  ledger.mutate(
+                    { path: `/workers/${w.id}`, method: 'patch', body: { left_on: null, active: true } },
+                    {
+                      onSuccess: () => toast.success(`${w.name} is working again`),
+                      onError: (e) => toast.error(submitErrorMessage(e)),
+                    },
+                  )
+                }
+              >
+                Worker is back
+              </button>
+            )}
           </>
         }
       />
@@ -151,8 +175,114 @@ export default function WorkerDetail() {
         />
       ) : null}
       {dialog === 'salary' ? <SalaryDialog workerId={w.id} onClose={() => setDialog(null)} /> : null}
+      {dialog === 'left' ? (
+        <LeftDialog
+          workerId={w.id}
+          name={w.name}
+          joinedOn={w.joined_on}
+          advancePaise={w.advance_outstanding_paise ?? 0}
+          openMonths={w.periods.filter((p) => p.status === 'open' && p.outstanding_paise > 0).length}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
       <VoidDialog target={voidTarget} onClose={() => setVoidTarget(null)} />
     </>
+  );
+}
+
+/** A worker who left stays in the books (their pay history is never erased); they just stop being a current worker. */
+function LeftDialog({
+  workerId,
+  name,
+  joinedOn,
+  advancePaise,
+  openMonths,
+  onClose,
+}: {
+  workerId: number;
+  name: string;
+  joinedOn: string;
+  advancePaise: number;
+  openMonths: number;
+  onClose: () => void;
+}) {
+  const toast = useToast();
+  const ledger = useLedger();
+  const [on, setOn] = useState(todayISO());
+  const [submitted, setSubmitted] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const problem = !isISODate(on)
+    ? 'Enter a valid date'
+    : on < joinedOn
+      ? 'The last working day cannot be before the joining date'
+      : undefined;
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setSubmitted(true);
+    setFormError(null);
+    if (problem) return;
+    ledger.mutate(
+      { path: `/workers/${workerId}`, method: 'patch', body: { left_on: on, active: false } },
+      {
+        onSuccess: () => {
+          toast.success(`${name} is marked as left`);
+          onClose();
+        },
+        onError: (err) => setFormError(submitErrorMessage(err)),
+      },
+    );
+  };
+  return (
+    <Modal
+      open
+      title={`${name} left the shop`}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" form="left-form" className="btn btn-primary" disabled={ledger.isPending}>
+            {ledger.isPending ? 'Saving...' : 'Mark as left'}
+          </button>
+        </>
+      }
+    >
+      <form id="left-form" className="stack" onSubmit={submit} noValidate>
+        <p>
+          {name} will no longer appear in the list of workers, and no salary will be made for the months after the
+          last working day. Their salary, advances and payments stay in the records, so the accounts stay correct.
+          You can bring them back with <strong>Worker is back</strong>.
+        </p>
+        {advancePaise > 0 ? (
+          <div className="banner banner-warn" role="status">
+            {name} still owes <Money paise={advancePaise} /> of advance. It can be taken back from the last salary.
+          </div>
+        ) : null}
+        {openMonths > 0 ? (
+          <div className="banner banner-warn" role="status">
+            {openMonths} {openMonths === 1 ? 'month still has' : 'months still have'} salary left to pay. You can pay it
+            from Workers &gt; Salary by month.
+          </div>
+        ) : null}
+        {formError ? (
+          <div className="banner banner-danger" role="alert">
+            {formError}
+          </div>
+        ) : null}
+        <FormField label="Last working day" required error={submitted ? problem : undefined}>
+          {(p) => (
+            <input
+              {...p}
+              className="control"
+              type="date"
+              value={on}
+              onChange={(e) => setOn(e.target.value)}
+            />
+          )}
+        </FormField>
+      </form>
+    </Modal>
   );
 }
 

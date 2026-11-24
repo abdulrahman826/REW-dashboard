@@ -53,13 +53,13 @@ describe('order detail', () => {
     expect(payments).toHaveTextContent('RECORDED');
   });
 
-  it('owner also sees cost, margin, unrealized scrap, Excel-style profit and the history timeline', async () => {
+  it('owner also sees cost, margin, unrealized scrap, Profit including unsold scrap and the history timeline', async () => {
     stubApi(ownerRoutes());
     page();
     const block = await screen.findByLabelText('Cost and margin (owner only)');
     expect(block).toHaveTextContent('Margin');
-    expect(block).toHaveTextContent('Estimated scrap value (unrealized)');
-    expect(block).toHaveTextContent('Excel-style profit');
+    expect(block).toHaveTextContent('Unsold scrap value (estimate)');
+    expect(block).toHaveTextContent('Profit including unsold scrap');
     expect(block).toHaveTextContent('Entered by the owner');
     const history = screen.getByRole('region', { name: 'History' });
     expect(await within(history).findByText(/Created/)).toBeInTheDocument();
@@ -215,7 +215,7 @@ describe('order detail', () => {
   it('negative waste is flagged', async () => {
     stubApi(ownerRoutes(jobDetail({ negative_waste: true, waste_kg: -0.5 })));
     page();
-    expect(await screen.findByText('NEGATIVE WASTE')).toBeInTheDocument();
+    expect(await screen.findByText('CHECK WEIGHT')).toBeInTheDocument();
   });
 
   it('an order that does not exist (or was deleted) says so', async () => {

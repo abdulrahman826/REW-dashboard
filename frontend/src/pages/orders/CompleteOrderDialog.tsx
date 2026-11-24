@@ -11,34 +11,28 @@ import { errorMessage } from '../../components/ErrorState';
 
 interface Props {
   job: JobOut | null;
-  /** the owner may adjust the final bill (a discount is negative); it needs a note */
-  isOwner: boolean;
   onClose: () => void;
 }
 
-/** Completing an order sets the final bill from the ACTUAL finished weight: weight x price, whole rupees. */
+/** Completing an order sets the bill from the ACTUAL finished weight: weight x price, whole rupees. A discount or extra
+ * charge is a separate last step on the finished order (AdjustBillDialog). */
 export function CompleteOrderDialog({ job, ...rest }: Props) {
   return job ? <CompleteBody job={job} {...rest} /> : null;
 }
 
-function CompleteBody({ job, isOwner, onClose }: Omit<Props, 'job'> & { job: JobOut }) {
+function CompleteBody({ job, onClose }: Omit<Props, 'job'> & { job: JobOut }) {
   const toast = useToast();
   const complete = useCompleteOrder(job.id);
   const [weight, setWeight] = useState('');
   const [price, setPrice] = useState(job.price_per_kg != null ? String(job.price_per_kg) : '');
   const [date, setDate] = useState(todayISO());
-  const [adjust, setAdjust] = useState('');
-  const [note, setNote] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const adjustment = adjust === '' ? 0 : Number(adjust);
   const problems: Record<string, string> = {};
   if (weight === '' || Number(weight) <= 0) problems.weight = 'Enter the actual finished weight in kg';
   if (price === '' || Number(price) <= 0) problems.price = 'Enter the price per kg';
   if (!isISODate(date)) problems.date = 'Enter a valid date';
-  if (!Number.isInteger(adjustment)) problems.adjust = 'The adjustment must be a whole number of rupees';
-  else if (adjustment !== 0 && note.trim() === '') problems.note = 'Say why the bill is adjusted';
   const show = (key: string) => (submitted ? problems[key] : undefined);
 
   const submit = (e: FormEvent) => {
@@ -50,7 +44,6 @@ function CompleteBody({ job, isOwner, onClose }: Omit<Props, 'job'> & { job: Job
       final_weight_kg: weight,
       final_price_per_kg: price,
       completed_on: date,
-      ...(isOwner && adjustment !== 0 ? { bill_adjustment_rupees: adjustment, bill_note: note.trim() } : {}),
     };
     complete.mutate(body, {
       onSuccess: (done) => {
@@ -130,39 +123,6 @@ function CompleteBody({ job, isOwner, onClose }: Omit<Props, 'job'> & { job: Job
             />
           )}
         </FormField>
-        {isOwner ? (
-          <>
-            <FormField
-              label="Bill adjustment (whole rupees, optional; negative = discount)"
-              error={show('adjust')}
-            >
-              {(p) => (
-                <NumberField
-                  {...p}
-                  value={adjust}
-                  onChange={setAdjust}
-                  decimals={0}
-                  allowNegative
-                  placeholder="0"
-                />
-              )}
-            </FormField>
-            {adjustment !== 0 ? (
-              <FormField label="Reason for the adjustment" required error={show('note')}>
-                {(p) => (
-                  <input
-                    {...p}
-                    className="control"
-                    type="text"
-                    maxLength={500}
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                  />
-                )}
-              </FormField>
-            ) : null}
-          </>
-        ) : null}
       </form>
     </Modal>
   );

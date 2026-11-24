@@ -19,7 +19,7 @@ test('owner: workbook vector through the order form (live panel, saved order, AP
   await expect(figure(panel, 'Sheet weight')).toHaveText('11.743 kg');
   await expect(figure(panel, 'Amount')).toContainText('₹1,450');
   await expect(figure(panel, 'Margin')).toHaveText('₹627.99');
-  await expect(panel).toContainText('Estimated scrap value (unrealized)');
+  await expect(panel).toContainText('Unsold scrap value (estimate)');
 
   const saved = page.waitForResponse((r) => r.url().endsWith('/api/jobs') && r.request().method() === 'POST');
   await page.getByRole('button', { name: 'Save', exact: true }).click();

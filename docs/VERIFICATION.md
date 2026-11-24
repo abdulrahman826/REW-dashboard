@@ -180,3 +180,16 @@ Added after section 8: schema 10 (estimate soft-delete), the Safety check and au
 **Not covered:** no person other than the author has looked at the screens; Excel export of finance and stock does not exist; a deleted order or voided payment cannot be restored (enter again); material can be issued only to pending or in-progress orders; the Test-Lan firewall and second-device checks were not run; the deferred items DF-1 to DF-7 stay deferred; bill rounding (UD-1) and the meaning of old estimates (UD-2) need the owner's answer. The installed copy is still at schema 9 until `update.ps1` is run on it.
 
 **Found by the final check, and fixed.** Running `update.ps1` on a practice copy that was already at schema 9 failed at the database step ("row counts changed during migration: schema_migrations 1 -> 2") and rolled back cleanly. Cause: the history row each step records was not counted as allowed growth, and every earlier test and drill upgraded from schema 3, which has no history table. Fix: `migrations.allowed_growth` allows one `schema_migrations` row per step; regression test `test_staged_upgrade_of_a_database_that_already_has_a_migration_history` (fails without the fix). After the fix: backend **1030 passed**, the practice copy upgraded 9 -> 10 and is healthy (version 0be493a). The installed copy had not been updated at that point.
+
+## 10. The owner's requested changes (branch `claude/changes`, 2026-11-25)
+
+Bill adjustment moved to a last step on the finished order (D-56), plain wording on the estimate and order screens (D-57), and marking a worker as left (D-58). Temporary databases only; nothing was pushed.
+
+| Check | Result |
+|---|---|
+| `python -m pytest -q` (`backend/`) | **1036 passed** (new: `test_bill_adjustment.py` 5, worker-left test in `test_salary.py`; the route table and worker matrix list `POST /jobs/{id}/adjust-bill`) |
+| `npm run typecheck`, `npm run lint` | clean |
+| `npm test` (Vitest) | **578 passed** (61 files; new: adjustment dialog and button tests, `workers/left.test.tsx`) |
+| `npm run e2e` (Playwright, Edge, real backend) | **28 passed** (new `14-changes`: the Complete step has no discount field and the finished order's discount works with its reason; a worker is marked as left, hidden, shown on request and brought back) |
+
+**Not covered:** the Excel export headers and the owner-only Inventory and Finance screens keep their old words; a worker cannot be erased (their pay history is append-only and part of the accounts), only marked as left; the operations drills were not re-run (no operations script changed); no person other than the author has looked at the new dialogs.

@@ -66,6 +66,22 @@ def test_generate_skips_workers_who_left_or_have_not_joined(api_owner, worker):
     assert {p["worker"] for p in generate(api_owner, "2026-10")["created"]} == {"Test Worker A", "Test Worker Gone"}
 
 
+def test_marking_a_worker_as_left_hides_them_keeps_their_history_and_can_be_undone(api_owner, worker):
+    api_owner.post(f"/api/workers/{worker['id']}/advances", json={"amount_rupees": 500, "paid_on": "2026-10-05"},
+                   headers={"Idempotency-Key": "left-adv"})
+    assert api_owner.patch(f"/api/workers/{worker['id']}", json={"left_on": "2026-10-31", "active": False}).status_code == 200
+    assert [w["name"] for w in api_owner.get("/api/workers").json()["items"]] == []                       # not a current worker
+    shown = api_owner.get("/api/workers", params={"include_inactive": True}).json()["items"]
+    assert [(w["name"], w["active"], w["left_on"]) for w in shown] == [("Test Worker A", False, "2026-10-31")]
+    detail = api_owner.get(f"/api/workers/{worker['id']}").json()
+    assert detail["advance_outstanding_paise"] == 50_000 and len(detail["salary_history"]) == 1          # the money history stays
+    assert generate(api_owner, "2026-11")["created"] == [] and len(generate(api_owner, "2026-10")["created"]) == 1
+    assert api_owner.patch(f"/api/workers/{worker['id']}", json={"left_on": None, "active": True}).json()["active"] is True
+    assert [p["worker"] for p in generate(api_owner, "2026-12")["created"]] == ["Test Worker A"]
+    audit = api_owner.get("/api/audit", params={"entity": "worker"}).json()["items"]
+    assert sum(1 for a in audit if a["action"] == "update") == 2                                          # who and when, both ways
+
+
 def test_a_worker_who_joins_mid_month_is_paid_the_salary_set_inside_the_month(api_owner):
     api_owner.post("/api/workers", json={"name": "Test Worker Mid", "joined_on": "2026-11-15", "monthly_salary_rupees": 9000})
     assert generate(api_owner)["created"][0]["base_paise"] == 900_000

@@ -478,8 +478,8 @@ describe('new order: live calculation', () => {
     expect(await screen.findByText('₹1,450')).toBeInTheDocument();
     expect(screen.getByText('11.743 kg')).toBeInTheDocument();
     expect(screen.getByText('Margin')).toBeInTheDocument();
-    expect(screen.getByText('Estimated scrap value (unrealized)')).toBeInTheDocument();
-    expect(screen.getByText('Excel-style profit')).toBeInTheDocument();
+    expect(screen.getByText('Unsold scrap value (estimate)')).toBeInTheDocument();
+    expect(screen.getByText('Profit including unsold scrap')).toBeInTheDocument();
     const sent = bodyOf(calls, 'POST /calc/order');
     // typing seven fields did not produce a request per key: only completed inputs are calculated
     expect(sent.length).toBeLessThanOrEqual(3);

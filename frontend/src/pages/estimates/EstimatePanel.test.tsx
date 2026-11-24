@@ -116,9 +116,9 @@ describe('EstimatePanel', () => {
     expect(await screen.findByText('Material cost')).toBeInTheDocument();
     expect(screen.getByText('₹2,162')).toBeInTheDocument();
     expect(screen.getByText('₹1,357.54')).toBeInTheDocument();
-    expect(screen.getByText('Estimated scrap value (unrealized)')).toBeInTheDocument();
+    expect(screen.getByText('Unsold scrap value (estimate)')).toBeInTheDocument();
     expect(screen.getByText('₹248.88')).toBeInTheDocument();
-    expect(screen.getByText(/Margin including estimated scrap \(unrealized\)/)).toBeInTheDocument();
+    expect(screen.getByText('Margin if the scrap is sold (estimate)')).toBeInTheDocument();
     expect(screen.queryByText(/profit/i, { selector: 'dt' })).not.toBeInTheDocument();
   });
 

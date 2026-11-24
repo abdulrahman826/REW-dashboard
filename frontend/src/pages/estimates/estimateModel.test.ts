@@ -140,7 +140,7 @@ describe('server errors', () => {
   it('maps API field names to form fields with their labels', () => {
     expect(
       mapEstimateErrors({ height_in: 'must be at least 1', loss_share: 'must be at most 1', unknown: 'x' }),
-    ).toEqual({ height: 'Height must be at least 1', lossPercent: 'Loss share must be at most 1' });
+    ).toEqual({ height: 'Height must be at least 1', lossPercent: 'Waste must be at most 1' });
     expect(mapEstimateErrors(undefined)).toEqual({});
   });
 });

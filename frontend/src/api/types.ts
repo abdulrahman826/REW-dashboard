@@ -245,10 +245,12 @@ export interface CompleteOrderBody {
   final_weight_kg: number | string;
   /** omitted: the order's own price */
   final_price_per_kg?: number | string;
-  /** owner only; negative = discount; needs `bill_note` */
-  bill_adjustment_rupees?: number;
-  bill_note?: string | null;
   completed_on?: IsoDate;
+}
+/** `POST /jobs/{id}/adjust-bill` (owner): the last step on a finished order. Negative = discount; 0 removes it. */
+export interface AdjustBillBody {
+  adjustment_rupees: number;
+  note?: string | null;
 }
 /** `POST /jobs/{id}/cancel` (owner): the advances become customer credit. */
 export interface CancelledOrder extends JobOut {

@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../client';
 import type {
+  AdjustBillBody,
   CalcOrderRequest,
   CalcOrderResult,
   CancelledOrder,
@@ -142,6 +143,15 @@ export function useCompleteOrder(id: number) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: CompleteOrderBody) => api.post<JobOut>(`/jobs/${id}/complete`, body),
+    onSuccess: () => invalidateMoney(queryClient),
+  });
+}
+
+/** Owner only: a discount or extra charge on a finished order's bill. Payments above a lowered bill become credit. */
+export function useAdjustBill(id: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: AdjustBillBody) => api.post<JobOut>(`/jobs/${id}/adjust-bill`, body),
     onSuccess: () => invalidateMoney(queryClient),
   });
 }

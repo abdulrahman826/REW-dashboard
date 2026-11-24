@@ -138,14 +138,14 @@ describe('CalcPanel', () => {
     expect(screen.getByText('-0.500 kg')).toBeInTheDocument();
   });
 
-  it('owner rows: margin, estimated scrap labelled unrealized, Excel-style profit', async () => {
+  it('owner rows: margin, estimated scrap labelled unrealized, Profit including unsold scrap', async () => {
     const requests = controlledFetch();
     renderApp(<Harness owner />);
     await settle();
     requests[0]!.reply(result(ownerResult));
     expect(await screen.findByText('Margin')).toBeInTheDocument();
-    expect(screen.getByText('Estimated scrap value (unrealized)')).toBeInTheDocument();
-    expect(screen.getByText('Excel-style profit')).toBeInTheDocument();
+    expect(screen.getByText('Unsold scrap value (estimate)')).toBeInTheDocument();
+    expect(screen.getByText('Profit including unsold scrap')).toBeInTheDocument();
     expect(screen.getByText('₹628')).toBeInTheDocument();
   });
 

@@ -122,12 +122,12 @@ describe('estimator: roles', () => {
     expect(field(/^Sheet cost per kg/)).toHaveValue('70');
     expect(field(/^Scrap price per kg/)).toHaveValue('33');
     expect(field(/^Density/)).toHaveValue('8.2');
-    expect(field(/^Loss share/)).toHaveValue('30');
+    expect(field(/^Waste/)).toHaveValue('30');
     await fill(user);
     await user.type(field(/^Customer/), 'Test Customer A');
     await user.type(field(/^Note/), 'for the gate');
     expect(await screen.findByText('Material cost')).toBeInTheDocument();
-    expect(screen.getByText('Estimated scrap value (unrealized)')).toBeInTheDocument();
+    expect(screen.getByText('Unsold scrap value (estimate)')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save estimate' }));
     await screen.findByText('detail page');
     expect(bodies(calls, 'POST /estimates')[0]).toEqual({
@@ -176,10 +176,10 @@ describe('estimator: loss share', () => {
     const { calls } = stubApi(owner());
     page();
     await ready();
-    expect(field(/^Loss share/)).toHaveValue('30');
+    expect(field(/^Waste/)).toHaveValue('30');
     await fill(user);
-    await user.clear(field(/^Loss share/));
-    await user.type(field(/^Loss share/), '12.5');
+    await user.clear(field(/^Waste/));
+    await user.type(field(/^Waste/), '12.5');
     await waitFor(() => expect(bodies(calls, 'POST /calc/estimate').at(-1)?.loss_share).toBe('0.125'));
   });
 
@@ -190,16 +190,16 @@ describe('estimator: loss share', () => {
     await ready();
     await fill(user);
     await waitFor(() => expect(calls.some((c) => c.key === 'POST /calc/estimate')).toBe(true));
-    await user.clear(field(/^Loss share/));
-    await user.type(field(/^Loss share/), '100');
+    await user.clear(field(/^Waste/));
+    await user.type(field(/^Waste/), '100');
     await user.tab();
-    expect(await screen.findByText(/Loss share must be less than 100/)).toBeInTheDocument();
+    expect(await screen.findByText(/Waste must be less than 100/)).toBeInTheDocument();
     const before = calls.filter((c) => c.key === 'POST /calc/estimate').length;
     await user.click(screen.getByRole('button', { name: 'Save estimate' }));
     expect(calls.some((c) => c.key === 'POST /estimates')).toBe(false);
     await new Promise((r) => setTimeout(r, 450));
     expect(calls.filter((c) => c.key === 'POST /calc/estimate').length).toBe(before);
-    expect(field(/^Loss share/)).toHaveFocus();
+    expect(field(/^Waste/)).toHaveFocus();
   });
 
   it('accepts 0 %', async () => {
@@ -208,8 +208,8 @@ describe('estimator: loss share', () => {
     page();
     await ready();
     await fill(user);
-    await user.clear(field(/^Loss share/));
-    await user.type(field(/^Loss share/), '0');
+    await user.clear(field(/^Waste/));
+    await user.type(field(/^Waste/), '0');
     await waitFor(() => expect(bodies(calls, 'POST /calc/estimate').at(-1)?.loss_share).toBe('0'));
   });
 });

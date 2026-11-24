@@ -8,7 +8,7 @@ from rinaaz import services as svc
 from rinaaz.api.deps import DB, Me, Owner, assistant_no_owner_fields, guarded
 from rinaaz.api.idempotency import run_idempotent
 from rinaaz.api.payments import Limit, Offset
-from rinaaz.api.schemas import CompleteIn, DeleteIn, ExtraIn, JobIn, JobPatch, MarkCompletedIn, VoidIn
+from rinaaz.api.schemas import AdjustBillIn, CompleteIn, DeleteIn, ExtraIn, JobIn, JobPatch, MarkCompletedIn, VoidIn
 from rinaaz.api.serializers import audit_out, event_out, job_out, payments_out
 
 router = APIRouter()
@@ -101,6 +101,12 @@ def complete(job_id: int, body: CompleteIn, user: Me, s: DB):
         s, user, job_id, final_weight_kg=body.final_weight_kg, final_price_per_kg=body.final_price_per_kg,
         bill_adjustment_rupees=body.bill_adjustment_rupees, bill_note=body.bill_note,
         completed_on=body.completed_on)), user)
+
+
+@router.post("/jobs/{job_id}/adjust-bill")
+def adjust_bill(job_id: int, body: AdjustBillIn, user: Owner, s: DB):
+    return job_out(s, guarded(lambda: orders.adjust_bill(
+        s, user, job_id, adjustment_rupees=body.adjustment_rupees, note=body.note)), user)
 
 
 @router.post("/jobs/{job_id}/cancel")

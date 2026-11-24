@@ -58,15 +58,15 @@ export function EstimatePanel({ payload, isOwner, blockedMessage }: Props) {
     body = (
       <>
         <dl className="details calc-figures">
-          <dt>Total weight</dt>
+          <dt>Sheet weight</dt>
           <dd className="num" title={`${r.total_weight_kg} kg`}>
             {formatKg(r.total_weight_kg)}
           </dd>
-          <dt>Usable weight</dt>
+          <dt>Final weight</dt>
           <dd className="num" title={`${r.usable_weight_kg} kg`}>
             {formatKg(r.usable_weight_kg)}
           </dd>
-          <dt>Loss weight</dt>
+          <dt>Waste weight</dt>
           <dd className="num" title={`${r.loss_weight_kg} kg`}>
             {formatKg(r.loss_weight_kg)}
           </dd>
@@ -84,17 +84,21 @@ export function EstimatePanel({ payload, isOwner, blockedMessage }: Props) {
               <dd className="num">
                 <Money rupees={r.margin} />
               </dd>
-              <dt>Estimated scrap value (unrealized)</dt>
+              <dt>Unsold scrap value (estimate)</dt>
               <dd className="num">
                 <Money rupees={r.est_scrap_value} />
               </dd>
-              <dt>Margin including estimated scrap (unrealized)</dt>
+              <dt>Margin if the scrap is sold (estimate)</dt>
               <dd className="num">
                 <Money rupees={r.margin_incl_est_scrap} />
               </dd>
             </>
           ) : null}
         </dl>
+        <p className="hint">
+          Weights are for all the pieces together. Final weight = sheet weight - waste; the sell value is the
+          final weight times the price per kg.
+        </p>
         {ownerRows ? (
           <p className="hint">
             Estimated scrap is not counted as profit until scrap is sold; it is a forecast, not money

@@ -148,6 +148,37 @@ def complete_order(s: Session, user: User, job_id: int, *, final_weight_kg, fina
     return job
 
 
+def adjust_bill(s: Session, user: User, job_id: int, *, adjustment_rupees: int, note: str | None) -> Job:
+    """The owner's last step on a completed cut order: a whole-rupee discount (negative) or extra charge on top of the
+    calculated bill. It REPLACES any earlier adjustment (0 removes it) and needs a reason. Cash above a lowered bill
+    becomes customer credit; a raised bill simply leaves more due."""
+    pay._write_lock(s)
+    job = svc.get_job(s, job_id)
+    if job.status != "completed" or job.kind != "cut":
+        raise ValueError("the bill can be adjusted only on a completed cut order")
+    svc._require_int_amount(adjustment_rupees)
+    note = (note or "").strip() or None
+    if adjustment_rupees and note is None:
+        raise ValueError("a note is required when the bill is adjusted")
+    if not adjustment_rupees:
+        note = None
+    figures = svc._cut_figures({k: getattr(job, k) for k in svc.CUT_INPUTS})
+    if figures.amount_rupees * 100 + adjustment_rupees * 100 < 0:
+        raise ValueError("the adjustment cannot make the bill negative")
+    if adjustment_rupees * 100 == (job.bill_adjustment_paise or 0) and note == job.bill_note:
+        return job                                                    # nothing changes
+    before = svc.snapshot(job, svc.fields_for(job))
+    job.bill_adjustment_paise, job.bill_note = adjustment_rupees * 100, note
+    svc._apply_figures(job, figures)
+    job.updated_at = now()
+    credited = pay.trim_overpaid(s, user, job, tag=f"credit from the adjusted bill of order #{job.order_no}")
+    event(s, user, job, "bill_changed", details={
+        "before_amount_paise": before["amount_paise"], "after_amount_paise": job.amount_paise,
+        "bill_adjustment_paise": job.bill_adjustment_paise, "note": note, "to_credit_paise": credited})
+    svc.audit(s, user, "job", job.id, "update", before=before, after=svc.snapshot(job, svc.fields_for(job)))
+    return job
+
+
 def cancel_order(s: Session, user: User, job_id: int, reason: str) -> tuple[Job, int]:
     """Cancel a pending or in-progress order. Its advances become customer credit. Returns (order, credit paise)."""
     reason = (reason or "").strip()

@@ -42,7 +42,8 @@ export default function WorkersList() {
 }
 
 function Profiles() {
-  const list = useWorkers(true);
+  const [showLeft, setShowLeft] = useState(false);
+  const list = useWorkers(showLeft);
   const columns: Column<WorkerOut>[] = [
     {
       key: 'name',
@@ -50,7 +51,7 @@ function Profiles() {
       render: (w) => (
         <Link to={`/workers/${w.id}`}>
           {w.name}
-          {w.active ? '' : ' (inactive)'}
+          {w.active ? '' : ' (left)'}
         </Link>
       ),
     },
@@ -77,16 +78,30 @@ function Profiles() {
     return (
       <ErrorState error={list.error} title="Could not load the workers" onRetry={() => void list.refetch()} />
     );
+  const showLeftToggle = (
+    <label className="check">
+      <input type="checkbox" checked={showLeft} onChange={(e) => setShowLeft(e.target.checked)} />
+      Show workers who left
+    </label>
+  );
   if (!list.isPending && (list.data?.items.length ?? 0) === 0)
-    return <EmptyState title="No workers yet">Add a worker to start the salary ledger.</EmptyState>;
+    return (
+      <div className="stack">
+        {showLeftToggle}
+        <EmptyState title="No workers yet">Add a worker to start the salary ledger.</EmptyState>
+      </div>
+    );
   return (
-    <Table
-      caption="Workers"
-      columns={columns}
-      rows={list.data?.items ?? []}
-      rowKey={(w) => w.id}
-      loading={list.isPending}
-    />
+    <div className="stack">
+      {showLeftToggle}
+      <Table
+        caption="Workers"
+        columns={columns}
+        rows={list.data?.items ?? []}
+        rowKey={(w) => w.id}
+        loading={list.isPending}
+      />
+    </div>
   );
 }
 

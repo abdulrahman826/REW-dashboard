@@ -32,8 +32,8 @@ If the owner has not set default rates, the assistant cannot create orders and g
 
 ## 4. Estimate and quotation
 
-1. Menu **Estimates** > **New estimate**. Enter pieces, **height and width (inches)**, thickness, your selling price per kg and the loss share (default 30 %; change it for the design).
-2. The results show total weight, usable weight, loss weight and the sell value. (The assistant needs the owner's default rates to be set; [O] additionally sees material cost and margin and can change density and rates.)
+1. Menu **Estimates** > **New estimate**. Enter pieces, **height and width (inches)**, thickness, your selling price per kg and the **waste** (default 30 %; change it for the design). The waste is a percentage of the **total sheet weight of all the pieces together**, not of one piece: with 2 pieces, 30 % means 30 % of the weight of both. (It is the same percentage for each piece, so there is nothing to multiply.)
+2. The results show the **sheet weight** (all the pieces together), the **waste weight**, the **final weight** (sheet weight minus waste) and the sell value (final weight times the price per kg). (The assistant needs the owner's default rates to be set; [O] additionally sees material cost and margin and can change density and rates.)
 3. **Save estimate** (customer optional). Open it and **Print quotation**: a page headed with the business details from Settings, customer, size, thickness, pieces, estimated weight, price per kg and the rounded total, marked "Estimate - not an invoice". It contains no cost, margin or scrap.
 4. When the customer agrees: open the estimate and press **Create order**. The inputs are copied and linked to the estimate; the estimated weight is only a hint: **you must enter the measured weight**.
 
@@ -88,7 +88,7 @@ Use **Print**, **Print order slip**, **Print quotation** or **Print statement**.
 | **Scrap sold (realized)** | Scrap sales you recorded with a sale date in the period. |
 | **Estimated unsold scrap** | waste x scrap price per order, an estimate shown for information. Never added to profit. An order whose measured weight exceeds its sheet weight adds nothing. |
 | **Profit** | Margin on billed orders + scrap sold in the period. |
-| **Excel-style profit** (order page, [O]) | Margin + estimated scrap, kept to compare with the old workbook; it is not used in any total. |
+| **Profit including unsold scrap** (order page, [O]; the old workbook's profit) | Margin + estimated scrap, kept to compare with the old workbook; it is not used in any total. |
 
 Billed vs collected vs outstanding: a Rs 10,000 order today, with Rs 4,000 paid today, shows billed 10,000, collected 4,000; outstanding rises by 6,000. Profit uses the billed amount, so it is "earned" when the order is billed, not when the cash arrives.
 
@@ -100,7 +100,7 @@ These follow `docs/DECISIONS.md` and may change when the owner confirms them:
 - **Profit comes from the billed (rounded) amount**; the old Excel used the unrounded product, which differs by less than Rs 0.50 per order (D-20; confirm together with P-1). For example a Rs 1,377.50 bill is billed as Rs 1,378, so its margin is Rs 0.50 higher than an unrounded calculation.
 - **Scrap** counts as income only when you record an actual sale (date, kg, rupees) under Scrap sales (D-21). Scrap not yet sold is shown separately as an estimate and never as profit.
 - **Business header** on quotations, statements and order slips comes only from Settings > Business (D-22); nothing is filled in for you, and fields you leave empty are simply not printed.
-- Density 8.2, loss share 30 %, sheet cost and scrap price are the owner's inputs; the measured weight, not the estimate, is what the bill uses.
+- Density 8.2, waste 30 %, sheet cost and scrap price are the owner's inputs; the measured weight, not the estimate, is what the bill uses.
 
 ## 14. Orders that are not finished yet: confirm, advance, complete, cancel
 
@@ -108,11 +108,13 @@ Use this when the customer agrees to an estimate but the work is not done. (Sect
 
 1. Open the estimate > **Confirm order**. Optionally enter an **advance** (whole rupees, date, mode, reference such as the UPI or cheque number). The order is created as **Pending**. Nothing is billed, nothing is owed and it does not appear in dues or in the order totals yet; the advance is held on the order.
 2. When work starts: open the order > **Start work** (In progress).
-3. When the pieces are finished and weighed: **Complete and bill**. Enter the **actual finished weight**; the bill is that weight times the price per kg, rounded to whole rupees. The advance stays on the order, so only the rest is due. If the advance is more than the bill, the extra becomes customer credit. [O] may add a **bill adjustment** (a discount is negative) and must say why.
+3. When the pieces are finished and weighed: **Complete and bill**. Enter the **actual finished weight**; the bill is that weight times the price per kg, rounded to whole rupees. The advance stays on the order, so only the rest is due. If the advance is more than the bill, the extra becomes customer credit. A discount or an extra charge is **not** part of this step: it is the owner's last step, after the bill is calculated (see below).
 4. Record the remaining payment as usual (section 2); the order becomes PAID.
 5. If the customer withdraws: [O] opens the order > **Cancel order** with a reason. The advance is **not lost and not income**: it becomes customer credit.
 6. [O] Customer page, when there is credit: **Refund credit** records money actually paid back (cash out). **Keep credit as income** is the owner's own decision, needs a reason, and is the only way credit becomes income. Both can be voided with a reason.
 7. Orders recorded before this feature show **Recorded before tracking**: nobody knows if or when the work finished. [O] can mark one **Completed** (nothing about its bill changes).
+
+**Discount or extra charge on the final bill [O].** On a completed order, under the calculation (after Amount, Paid and Due), press **Give a discount or add an extra charge**. Choose Discount or Extra charge, type the amount in whole rupees and the reason (required), and check the **Final bill** shown. The order page then shows the bill from weight and price, the discount or charge with its reason, and the final bill; dues, payments, reports and prints use the final bill. Money already paid above a lowered final bill becomes customer credit. **Change the discount or extra charge** replaces it; **Remove the change** puts the calculated bill back. Profit moves by the same amount. Every change is in the order's Progress list and the audit log.
 
 The order page's **Progress** list shows who did each step and when. Payments show a **Reference** and a **Type** (Advance, Payment, Final payment, Credit).
 
@@ -122,7 +124,7 @@ The order page's **Progress** list shows who did each step and when. Payments sh
 
 **Suppliers (owner).** Add the supplier, then **Add bill** (invoice number, date, total, optional due date). A bill is money we owe; it is not an expense and adds no stock yet. **Pay** records a payment against a bill (never more than is still owed). **Give advance** records money paid before a bill; **Apply to a bill** uses it against a bill of the same supplier without any new cash. The supplier page shows what we owe, what is overdue, the advance held and the net position. A bill with payments cannot be voided until the payments are voided.
 
-**Workers and salary (owner).** Add each worker with the monthly salary. Under **Salary by month** press *Generate this month's salaries* (safe to repeat). Open a worker's month to add a **bonus, incentive or deduction** (a reason is required), **take back an advance**, **pay salary** and finally **Close month**. The salary cost is the only salary expense: base + bonuses - deductions. Taking back an advance lowers what is paid, not the cost. A raise ("Change salary") applies from the next month generated. A closed month cannot be changed.
+**Workers and salary (owner).** Add each worker with the monthly salary. When a worker leaves the shop, open them and press **Worker left the shop**, choose the last working day: they disappear from the list of workers (tick *Show workers who left* to see them), no salary is made for later months, and their salary, advances and payments stay in the records so the accounts remain correct. **Worker is back** undoes it. Under **Salary by month** press *Generate this month's salaries* (safe to repeat). Open a worker's month to add a **bonus, incentive or deduction** (a reason is required), **take back an advance**, **pay salary** and finally **Close month**. The salary cost is the only salary expense: base + bonuses - deductions. Taking back an advance lowers what is paid, not the cost. A raise ("Change salary") applies from the next month generated. A closed month cannot be changed.
 
 **Owner drawings (owner).** Record what you take out of the business. It is not an expense and does not reduce the shop's operating profit; it is shown below it.
 

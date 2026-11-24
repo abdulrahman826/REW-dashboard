@@ -26,6 +26,7 @@ import NotFound from '../NotFound';
 import { PaymentDialog } from '../payments/PaymentDialog';
 import { PaymentsTable } from '../payments/PaymentsTable';
 import { VoidPaymentDialog } from '../payments/VoidPaymentDialog';
+import { AdjustBillDialog } from './AdjustBillDialog';
 import { CompleteOrderDialog } from './CompleteOrderDialog';
 import { advanceRoomPaise, isBilled, isOpenOrder, LIFECYCLE_LABEL, statusChip } from './lifecycle';
 import { MaterialCard } from './MaterialCard';
@@ -72,6 +73,7 @@ function OrderView({ orderId }: { orderId: number }) {
   const cancel = useCancelOrder(orderId);
   const markDone = useMarkCompleted(orderId);
   const [completing, setCompleting] = useState(false);
+  const [adjusting, setAdjusting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [paying, setPaying] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -105,6 +107,7 @@ function OrderView({ orderId }: { orderId: number }) {
   const job: JobDetail = order.data;
   const extra = job.kind === 'extra_cutting';
   const billed = isBilled(job);
+  const adjustment = job.bill_adjustment_rupees ?? 0;
   const open = isOpenOrder(job);
   const chip = statusChip(job);
   const business = reference.data?.business;
@@ -275,7 +278,7 @@ function OrderView({ orderId }: { orderId: number }) {
                     {job.negative_waste ? (
                       <>
                         {' '}
-                        <Badge tone="warn">NEGATIVE WASTE</Badge>
+                        <Badge tone="warn">CHECK WEIGHT</Badge>
                         <div className="hint">
                           The measured weight is more than the sheet weight - check the size and weight.
                         </div>
@@ -284,7 +287,18 @@ function OrderView({ orderId }: { orderId: number }) {
                   </Row>
                 </>
               ) : null}
-              <Row label="Amount (rounded to whole rupees)">
+              {adjustment !== 0 ? (
+                <>
+                  <Row label="Bill from weight and price">
+                    <Money rupees={job.amount_rupees - adjustment} />
+                  </Row>
+                  <Row label={adjustment < 0 ? 'Discount' : 'Extra charge'}>
+                    <Money rupees={Math.abs(adjustment)} />
+                    {job.bill_note ? <div className="hint">{job.bill_note}</div> : null}
+                  </Row>
+                </>
+              ) : null}
+              <Row label={adjustment !== 0 ? 'Final bill' : 'Amount (rounded to whole rupees)'}>
                 <Money rupees={job.amount_rupees} />
               </Row>
               <Row label="Paid">
@@ -294,6 +308,13 @@ function OrderView({ orderId }: { orderId: number }) {
                 <Money paise={job.due_paise} />
               </Row>
             </dl>
+          ) : null}
+          {isOwner && !extra && job.lifecycle === 'completed' ? (
+            <div className="no-print">
+              <button type="button" className="btn" onClick={() => setAdjusting(true)}>
+                {adjustment !== 0 ? 'Change the discount or extra charge' : 'Give a discount or add an extra charge'}
+              </button>
+            </div>
           ) : null}
           {isOwner && billed ? (
             <div className="no-print owner-block" aria-label="Cost and margin (owner only)">
@@ -318,10 +339,10 @@ function OrderView({ orderId }: { orderId: number }) {
                 </Row>
                 {!extra ? (
                   <>
-                    <Row label="Estimated scrap value (unrealized)">
+                    <Row label="Unsold scrap value (estimate)">
                       <Money rupees={job.est_scrap_value} />
                     </Row>
-                    <Row label="Excel-style profit (margin + estimated scrap)">
+                    <Row label="Profit including unsold scrap (margin + estimated scrap)">
                       <Money rupees={job.excel_profit} />
                     </Row>
                     <Row label="Rates">
@@ -432,11 +453,8 @@ function OrderView({ orderId }: { orderId: number }) {
 
       <VoidPaymentDialog payment={voiding} onClose={() => setVoiding(null)} />
 
-      <CompleteOrderDialog
-        job={completing ? job : null}
-        isOwner={isOwner}
-        onClose={() => setCompleting(false)}
-      />
+      <CompleteOrderDialog job={completing ? job : null} onClose={() => setCompleting(false)} />
+      <AdjustBillDialog job={adjusting ? job : null} onClose={() => setAdjusting(false)} />
 
       <ConfirmDialog
         open={cancelling}

@@ -143,27 +143,74 @@ describe('order detail of an order without a bill', () => {
     expect(body).not.toHaveProperty('bill_adjustment_rupees');
   });
 
-  it('the owner can adjust the bill only with a reason', async () => {
+  it('the Complete step has no discount field, even for the owner: the adjustment is a later step', async () => {
     const user = userEvent.setup();
-    const { calls } = stubApi({
-      ...routes('owner', open('in_progress')),
-      'POST /jobs/5/complete': { body: jobDetail({ lifecycle: 'completed' }) },
-    });
+    stubApi(routes('owner', open('in_progress')));
     page();
     await user.click(await screen.findByRole('button', { name: 'Complete and bill' }));
     const dialog = await screen.findByRole('dialog', { name: /complete order #12/i });
-    await user.type(within(dialog).getByLabelText(/actual finished weight/i), '40');
-    await user.type(within(dialog).getByLabelText(/bill adjustment/i), '-100');
-    await user.click(within(dialog).getByRole('button', { name: 'Complete and bill' }));
-    expect(await within(dialog).findByText(/say why the bill is adjusted/i)).toBeInTheDocument();
-    expect(calls.some((c) => c.key === 'POST /jobs/5/complete')).toBe(false);
-    await user.type(within(dialog).getByLabelText(/reason for the adjustment/i), 'regular customer');
-    await user.click(within(dialog).getByRole('button', { name: 'Complete and bill' }));
-    await waitFor(() => expect(calls.some((c) => c.key === 'POST /jobs/5/complete')).toBe(true));
-    const body = JSON.parse(
-      String(calls.find((c) => c.key === 'POST /jobs/5/complete')?.init?.body),
-    ) as Record<string, unknown>;
-    expect(body).toMatchObject({ bill_adjustment_rupees: -100, bill_note: 'regular customer' });
+    expect(within(dialog).queryByLabelText(/adjustment|discount/i)).not.toBeInTheDocument();
+  });
+
+  it('after the bill is calculated the owner can give a discount, only with a reason, and sees the final bill', async () => {
+    const user = userEvent.setup();
+    const done = jobDetail({ lifecycle: 'completed', status: 'DUE', amount_rupees: 1450, paid_paise: 50000, due_paise: 95000 });
+    const { calls } = stubApi({
+      ...routes('owner', done),
+      'POST /jobs/5/adjust-bill': { body: { ...done, amount_rupees: 1350, bill_adjustment_rupees: -100 } },
+    });
+    page();
+    await user.click(await screen.findByRole('button', { name: 'Give a discount or add an extra charge' }));
+    const dialog = await screen.findByRole('dialog', { name: /change the final bill of order #12/i });
+    expect(dialog).toHaveTextContent('Bill from the weight and the price: ₹1,450');
+    await user.type(within(dialog).getByLabelText(/amount \(whole rupees\)/i), '100');
+    expect(dialog).toHaveTextContent('Final bill: ₹1,350');
+    await user.click(within(dialog).getByRole('button', { name: 'Save final bill' }));
+    expect(await within(dialog).findByText(/say why the bill is changed/i)).toBeInTheDocument();
+    expect(calls.some((c) => c.key === 'POST /jobs/5/adjust-bill')).toBe(false);
+    await user.type(within(dialog).getByLabelText(/reason/i), 'regular customer');
+    await user.click(within(dialog).getByRole('button', { name: 'Save final bill' }));
+    await waitFor(() => expect(calls.some((c) => c.key === 'POST /jobs/5/adjust-bill')).toBe(true));
+    expect(JSON.parse(String(calls.find((c) => c.key === 'POST /jobs/5/adjust-bill')?.init?.body))).toEqual({
+      adjustment_rupees: -100,
+      note: 'regular customer',
+    });
+  });
+
+  it('an extra charge is sent as a positive number, and an adjusted bill shows the working and can be removed', async () => {
+    const user = userEvent.setup();
+    const adjusted = jobDetail({
+      lifecycle: 'completed',
+      status: 'DUE',
+      amount_rupees: 1350,
+      bill_adjustment_rupees: -100,
+      bill_note: 'regular customer',
+    });
+    const { calls } = stubApi({
+      ...routes('owner', adjusted),
+      'POST /jobs/5/adjust-bill': { body: { ...adjusted, amount_rupees: 1450, bill_adjustment_rupees: 0 } },
+    });
+    page();
+    const calc = await screen.findByRole('region', { name: 'Calculation' });
+    expect(calc).toHaveTextContent('Bill from weight and price');
+    expect(calc).toHaveTextContent('Discount');
+    expect(calc).toHaveTextContent('regular customer');
+    expect(calc).toHaveTextContent('Final bill');
+    await user.click(screen.getByRole('button', { name: 'Change the discount or extra charge' }));
+    const dialog = await screen.findByRole('dialog', { name: /change the final bill/i });
+    await user.click(within(dialog).getByRole('button', { name: 'Remove the change' }));
+    await waitFor(() => expect(calls.some((c) => c.key === 'POST /jobs/5/adjust-bill')).toBe(true));
+    expect(JSON.parse(String(calls.find((c) => c.key === 'POST /jobs/5/adjust-bill')?.init?.body))).toEqual({
+      adjustment_rupees: 0,
+      note: null,
+    });
+  });
+
+  it('a worker never sees the adjustment button', async () => {
+    stubApi(routes('assistant', jobDetail({ lifecycle: 'completed', status: 'DUE' })));
+    page();
+    expect(await screen.findByRole('heading', { name: 'Order #12' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /discount or add an extra charge/i })).not.toBeInTheDocument();
   });
 
   it('cancelling needs a reason and says the advance becomes customer credit, not income', async () => {

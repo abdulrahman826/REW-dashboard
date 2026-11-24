@@ -116,7 +116,7 @@ function Detail({ e }: { e: EstimateOut }) {
             <Row label="Thickness">{plain(i.thickness_mm)} mm</Row>
             <Row label="Pieces">{plain(i.pieces)}</Row>
             <Row label="Sell price per kg">{money(i.sell_per_kg)}</Row>
-            <Row label="Loss share">{fractionToPercent(i.loss_share)} %</Row>
+            <Row label="Waste">{fractionToPercent(i.loss_share)} %</Row>
             {ownerInputs ? (
               <>
                 {i.density !== undefined ? <Row label="Density">{plain(i.density)}</Row> : null}
@@ -134,9 +134,9 @@ function Detail({ e }: { e: EstimateOut }) {
         <section className="card" aria-label="Results">
           <h2>Results</h2>
           <dl className="details">
-            <Row label="Total weight">{kg(r.total_weight_kg)}</Row>
-            <Row label="Usable weight">{kg(r.usable_weight_kg)}</Row>
-            <Row label="Loss weight">{kg(r.loss_weight_kg)}</Row>
+            <Row label="Sheet weight">{kg(r.total_weight_kg)}</Row>
+            <Row label="Final weight">{kg(r.usable_weight_kg)}</Row>
+            <Row label="Waste weight">{kg(r.loss_weight_kg)}</Row>
             <Row label="Sell value">{money(r.sell_value)}</Row>
             {r.margin !== undefined ? (
               <>
@@ -145,10 +145,10 @@ function Detail({ e }: { e: EstimateOut }) {
                 ) : null}
                 <Row label="Margin">{money(r.margin)}</Row>
                 {r.est_scrap_value !== undefined ? (
-                  <Row label="Estimated scrap value (unrealized)">{money(r.est_scrap_value)}</Row>
+                  <Row label="Unsold scrap value (estimate)">{money(r.est_scrap_value)}</Row>
                 ) : null}
                 {r.margin_incl_est_scrap !== undefined ? (
-                  <Row label="Margin including estimated scrap (unrealized)">
+                  <Row label="Margin if the scrap is sold (estimate)">
                     {money(r.margin_incl_est_scrap)}
                   </Row>
                 ) : null}

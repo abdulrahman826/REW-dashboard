@@ -70,11 +70,11 @@ export function CalcPanel({ payload, isOwner }: Props) {
               <dd className="num">
                 <Money rupees={r.margin} />
               </dd>
-              <dt>Estimated scrap value (unrealized)</dt>
+              <dt>Unsold scrap value (estimate)</dt>
               <dd className="num">
                 <Money rupees={r.est_scrap_value} />
               </dd>
-              <dt>Excel-style profit</dt>
+              <dt>Profit including unsold scrap</dt>
               <dd className="num">
                 <Money rupees={r.excel_profit} />
               </dd>
@@ -89,7 +89,7 @@ export function CalcPanel({ payload, isOwner }: Props) {
         ) : null}
         {isOwner && r.margin !== undefined ? (
           <p className="hint">
-            Estimated scrap is not counted as profit until scrap is sold. Excel-style profit is margin plus
+            Estimated scrap is not counted as profit until scrap is sold. Profit including unsold scrap is margin plus
             estimated scrap and is not used in any total.
           </p>
         ) : null}
