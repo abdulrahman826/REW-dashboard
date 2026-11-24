@@ -156,3 +156,52 @@ Money amounts in request bodies are `amount_rupees` (a decimal with at most two 
 | `POST /expenses/{id}/payments` | a cash payment against an expense (never above what is unpaid) |
 
 A worker's expense response has: `id, expense_date, category(_id), description, amount_paise, vendor, due_date, job_id, order_no, paid_paise, status, version, created_by, created_at, updated_by, updated_at, voided`. It never contains a total, a supplier, a revision or any salary, drawing or profit key.
+
+## Inventory, material for orders, finance, receipts (phases 5 to 8)
+
+Cash-event and stock POSTs need an `Idempotency-Key` (missing: 422). Quantities are whole sheets; weights are kg; money is `*_paise`. Capability names are those of `rinaaz/permissions.py`.
+
+**Inventory (`inventory.view_qty` for everyone; the rest owner only: `inventory.adjust`)**
+
+| Route | Purpose |
+|---|---|
+| `GET /inventory/items` | `?q=&low_only=&material_id=&include_inactive=`. Worker: `id, label, material, thickness_mm, length_in, width_in, kind, on_hand, min_stock_qty, low, active`. Owner adds `value_paise, average_cost_paise, unpriced_qty, irregular` and `total_value_paise` |
+| `GET /inventory/items/{id}` | the same item; the owner also gets its last 100 `movements` |
+| `POST /inventory/items`, `PATCH /inventory/items/{id}` | owner: a new item; low-stock level; switch off (only at zero stock) |
+| `GET /inventory/materials`, `POST /inventory/materials`, `POST /inventory/materials/{id}/density`, `PATCH /inventory/materials/{id}` | owner: materials; a density change affects new calculations only (history kept) |
+| `GET /inventory/movements` | owner: `?item_id=&type=&start=&end=` the ledger |
+| `POST /inventory/adjustments` | owner: `{item_id, kind: plus\|minus\|damage_general, qty, reason, unit_cost_rupees?}` |
+| `POST /inventory/counts`, `GET /inventory/counts[/{id}]` | owner: a physical count; each difference needs a reason |
+| `GET/POST /inventory/opening`, `PUT /inventory/opening/{id}/lines`, `POST /inventory/opening/{id}/finalize` | owner: the opening stock (a draft, then final once) |
+| `GET/POST /purchases/{id}/lines` | owner: the sheets of a supplier bill (`item_id, billing_unit kg\|sheet, billed_qty, unit_price, received_sheets, line_amount_rupees?, weight_measured_kg?`); they go into stock at landed cost |
+
+**Material for an order**
+
+| Route | Who | Purpose |
+|---|---|---|
+| `GET /jobs/{id}/material` | owner, worker | sheets issued, shortages, closeout. Cost keys (`issued_cost_paise`, `material_cost_paise`, `offcuts` ...) are the owner's only |
+| `POST /jobs/{id}/issue` `{item_id, qty}` | owner, worker | never blocked; the reply says how much was covered and warns about a shortage |
+| `POST /jobs/{id}/damage` `{item_id, qty, reason}` | owner, worker | damaged material charged to the order |
+| `POST /jobs/{id}/closeout` `{finished_weight_kg, leftovers: [{kind: offcut\|scrap, ...}]}` | owner, worker | once per order; an offcut gives `source_item_id, length_in, width_in, irregular, weight_measured_kg` |
+| `GET /inventory/shortages`, `POST /inventory/shortages/{id}/resolve`, `GET /inventory/offcuts`, `POST /inventory/offcuts/{id}/weigh`, `GET /inventory/needs-review` | owner (`shortage.resolve`) | review |
+| `POST /inventory/offcuts/{id}/to-scrap`, `POST /jobs/{id}/scrap-to-offcut` | owner (`inventory.reclassify`) | corrections, always with a reason |
+
+**Finance (owner only, `finance.view`)**
+
+| Route | Purpose |
+|---|---|
+| `GET /finance/statement?start&end` | the operating profit statement for `[start, end)` (at most five years): `revenue_paise, material_cost_paise, direct_job_costs_paise, gross_profit_paise, scrap_revenue_paise, other_income_paise, operating_expenses{...}, operating_profit_paise, owner_drawings_paise, retained_paise, provisional, provisional_reasons` |
+| `GET /finance/cash-flow?start&end` | cash `in` / `out`, `net_paise` and the `bridge` from operating profit with `unreconciled_paise` (0 when everything reconciles) |
+| `GET /finance/balances` | customers owe and hold, supplier payable and overdue, supplier advances, salary payable, worker advances, unpaid expenses, stock value, work in progress |
+
+**Receipts and recurring expenses**
+
+| Route | Who | Purpose |
+|---|---|---|
+| `GET/POST /expenses/{id}/attachments` | owner, worker | list / add (`{filename, data_base64}`; PDF, JPEG or PNG, at most 3 MB) |
+| `GET/POST /purchases/{id}/attachments` | owner | bill scans |
+| `GET /attachments/{id}/download` | whoever may see the record | the bytes, as a download |
+| `POST /attachments/{id}/void` | owner | remove with a reason |
+| `GET/POST /recurring-expenses`, `PATCH /recurring-expenses/{id}`, `POST /recurring-expenses/generate {month}` | owner | templates and the button |
+
+`GET /dashboard` gained `orders_in_work` and `low_stock` for everyone, and for the owner `orders_by_status`, `finance_month` and `needs_review`.
