@@ -53,6 +53,7 @@ describe('Nav', () => {
       '/estimates',
       '/customers',
       '/payments',
+      '/inventory',
       '/expenses',
       '/suppliers',
       '/workers',

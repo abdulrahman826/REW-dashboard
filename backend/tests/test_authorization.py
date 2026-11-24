@@ -54,7 +54,15 @@ OWNER_ONLY_ROUTES = {("POST", "/api/payments/{payment_id}/void"), ("POST", "/api
         ("POST", "/salary-periods/{period_id}/adjustments"), ("POST", "/salary-adjustments/{adjustment_id}/void"),
         ("POST", "/salary-periods/{period_id}/recoveries"), ("POST", "/advance-recoveries/{recovery_id}/void"),
         ("POST", "/salary-periods/{period_id}/payments"), ("POST", "/salary-payments/{payment_id}/void"),
-        ("GET", "/drawings"), ("POST", "/drawings"), ("POST", "/drawings/{drawing_id}/void")]}
+        ("GET", "/drawings"), ("POST", "/drawings"), ("POST", "/drawings/{drawing_id}/void"),
+        # phase 5: inventory (a worker may read item quantities: GET /inventory/items and GET /inventory/items/{item_id})
+        ("GET", "/inventory/materials"), ("POST", "/inventory/materials"), ("POST", "/inventory/materials/{material_id}/density"),
+        ("PATCH", "/inventory/materials/{material_id}"), ("POST", "/inventory/items"), ("PATCH", "/inventory/items/{item_id}"),
+        ("GET", "/inventory/movements"), ("POST", "/inventory/adjustments"), ("POST", "/inventory/counts"),
+        ("GET", "/inventory/counts"), ("GET", "/inventory/counts/{count_id}"), ("GET", "/inventory/opening"),
+        ("POST", "/inventory/opening"), ("PUT", "/inventory/opening/{session_id}/lines"),
+        ("POST", "/inventory/opening/{session_id}/finalize"), ("GET", "/purchases/{purchase_id}/lines"),
+        ("POST", "/purchases/{purchase_id}/lines")]}
 H = lambda key: {"Idempotency-Key": key}                                                       # noqa: E731
 # placeholders whose meaning differs per route: template -> {placeholder: ids key}
 ALIAS = {
@@ -67,7 +75,7 @@ ALIAS = {
     "/api/salary-periods/{period_id}/close": {"period_id": "closable_period_id"},
     "/api/salary-payments/{payment_id}/void": {"payment_id": "salary_payment_id"},
 }
-LEDGER_PLAIN = ("supplier_id", "purchase_id", "advance_id", "allocation_id", "expense_id", "category_id", "worker_id",
+LEDGER_PLAIN = ("material_id", "item_id", "count_id", "session_id", "supplier_id", "purchase_id", "advance_id", "allocation_id", "expense_id", "category_id", "worker_id",
                 "period_id", "adjustment_id", "recovery_id", "drawing_id")
 
 
@@ -77,8 +85,8 @@ def _ledger_ids(owner):
     n = itertools.count(1)
     post = lambda path, body: owner.post(path, json=body, headers=H(f"fx-led-{next(n)}")).json()       # noqa: E731
     sup = owner.post("/api/suppliers", json={"name": "Test Supplier A"}).json()
-    bill = lambda inv: post("/api/purchases", {"supplier_id": sup["id"], "invoice_no": inv, "purchase_date": "2026-10-21",
-                                               "bill_total_rupees": 10000})                           # noqa: E731
+    bill = lambda inv, total=10000: post("/api/purchases", {"supplier_id": sup["id"], "invoice_no": inv,
+                                                           "purchase_date": "2026-10-21", "bill_total_rupees": total})  # noqa: E731
     main, doomed = bill("FX-1"), bill("FX-2")
     spay = post(f"/api/purchases/{main['id']}/payments", {"amount_rupees": 100})
     adv = post(f"/api/suppliers/{sup['id']}/advances", {"amount_rupees": 5000})
@@ -100,11 +108,18 @@ def _ledger_ids(owner):
     rec = owner.post(f"/api/salary-periods/{period}/recoveries", json={"amount_rupees": 1000}).json()
     salpay = post(f"/api/salary-periods/{period}/payments", {"amount_rupees": 500})
     draw = post("/api/drawings", {"amount_rupees": 100})
+    mat = owner.post("/api/inventory/materials", json={"name": "Test Fixture Alloy", "density": 7.85}).json()
+    item = owner.post("/api/inventory/items", json={"material_id": mat["id"], "thickness_mm": 2, "length_in": 96, "width_in": 48}).json()
+    small = bill("FX-3", 2000)
+    post(f"/api/purchases/{small['id']}/lines", {"lines": [{"item_id": item["id"], "billing_unit": "sheet", "billed_qty": 1,
+                                                          "unit_price": 2000, "received_sheets": 1}]})
+    count = post("/api/inventory/counts", {"lines": [{"item_id": item["id"], "counted_qty": 1}]})
     return dict(supplier_id=sup["id"], purchase_id=main["id"], void_purchase_id=doomed["id"], supplier_payment_id=spay["id"],
                 advance_id=adv["id"], void_advance_id=adv_void["id"], allocation_id=alloc["id"], elec_id=elec,
                 expense_id=exp["id"], void_expense_id=exp_void["id"], expense_payment_id=epay["id"], category_id=cat["id"],
                 worker_id=worker["id"], period_id=period, closable_period_id=closable, adjustment_id=adj["id"],
-                worker_advance_id=wadv_void["id"], recovery_id=rec["id"], salary_payment_id=salpay["id"], drawing_id=draw["id"])
+                worker_advance_id=wadv_void["id"], recovery_id=rec["id"], salary_payment_id=salpay["id"], drawing_id=draw["id"],
+                material_id=mat["id"], item_id=item["id"], count_id=count["id"], session_id=1)   # the route table makes opening stock 1
 
 SCRAP = {"sold_on": "2026-10-21", "weight_kg": 1.5, "amount_rupees": 90, "buyer": "Test Buyer"}
 PASSWORDS = {"owner": "ownerpass1", "assistant": "asstpass12"}
@@ -287,6 +302,29 @@ def routes(ids, role="owner"):
         ("GET", "/api/drawings", {}),
         ("POST", "/api/drawings", {"json": {"amount_rupees": 100}, "headers": H("route-draw")}),
         ("POST", "/api/drawings/{drawing_id}/void", {"json": {"reason": "typo"}}),
+        ("POST", "/api/purchases/{purchase_id}/lines", {"json": {"lines": [{
+            "item_id": ids["item_id"], "billing_unit": "sheet", "billed_qty": 5, "unit_price": 2000, "received_sheets": 5}]},
+            "headers": H("route-lines")}),
+        ("GET", "/api/purchases/{purchase_id}/lines", {}),
+        ("GET", "/api/inventory/materials", {}),
+        ("POST", "/api/inventory/materials", {"json": {"name": "Test Route Alloy", "density": 2.7}}),
+        ("POST", "/api/inventory/materials/{material_id}/density", {"json": {"density": 7.9}}),
+        ("PATCH", "/api/inventory/materials/{material_id}", {"json": {"active": True}}),
+        ("GET", "/api/inventory/items", {}),
+        ("POST", "/api/inventory/items", {"json": {"material_id": ids["material_id"], "thickness_mm": 3, "length_in": 96, "width_in": 48}}),
+        ("GET", "/api/inventory/items/{item_id}", {}),
+        ("PATCH", "/api/inventory/items/{item_id}", {"json": {"min_stock_qty": 2}}),
+        ("GET", "/api/inventory/movements", {}),
+        ("POST", "/api/inventory/adjustments", {"json": {"item_id": ids["item_id"], "kind": "plus", "qty": 1, "reason": "found"},
+                                               "headers": H("route-adjust")}),
+        ("POST", "/api/inventory/counts", {"json": {"lines": [{"item_id": ids["item_id"], "counted_qty": 7, "reason": "recount"}]},
+                                          "headers": H("route-count")}),
+        ("GET", "/api/inventory/counts", {}),
+        ("GET", "/api/inventory/counts/{count_id}", {}),
+        ("GET", "/api/inventory/opening", {}),
+        ("POST", "/api/inventory/opening", {"json": {"count_date": "2026-10-21"}}),
+        ("PUT", "/api/inventory/opening/{session_id}/lines", {"json": {"lines": [{"item_id": ids["item_id"], "qty": 3}]}}),
+        ("POST", "/api/inventory/opening/{session_id}/finalize", {}),
         ("POST", "/api/logout", {}),
     ]
     out = []
@@ -337,7 +375,7 @@ def test_assistant_matrix(api_asst, api_owner, ids):
             if leaked_keys(r.json()):
                 bad.append((method, path, "leaks", leaked_keys(r.json())))
     assert bad == []
-    assert ok == 34      # +1: GET /dashboard; +4: confirm, events, start, complete; +6: expense categories, list, add, get, edit, pay
+    assert ok == 36      # +1: GET /dashboard; +4: lifecycle; +6: expenses; +2: item list and item detail (quantities only)
     assert api_owner.get(f"/api/jobs/{ids['doomed_id']}").status_code == 200  # forbidden delete did nothing
 
 

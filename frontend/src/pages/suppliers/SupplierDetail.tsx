@@ -18,11 +18,13 @@ import { isISODate, todayISO } from '../../lib/dates';
 import { formatDate, formatRupees } from '../../lib/format';
 import { submitErrorMessage, useIdempotencyKey } from '../../lib/idempotency';
 import { StatusBadge, Struck, VoidDialog, useVoidTarget } from '../ledgerUi';
+import { BillLinesDialog } from './BillLinesDialog';
 
 type Action =
   | { kind: 'bill' }
   | { kind: 'pay'; bill: BillOut }
   | { kind: 'advance' }
+  | { kind: 'lines'; bill: BillOut }
   | { kind: 'allocate'; advanceId: number; remaining: number };
 
 export default function SupplierDetail() {
@@ -79,6 +81,11 @@ export default function SupplierDetail() {
       render: (b) =>
         b.voided ? null : (
           <span className="row">
+            {!b.has_lines ? (
+              <button type="button" className="btn" onClick={() => setAction({ kind: 'lines', bill: b })} aria-label={`Add sheets to invoice ${b.invoice_no}`}>
+                Add sheets
+              </button>
+            ) : null}
             {b.outstanding_paise > 0 ? (
               <button
                 type="button"
@@ -280,6 +287,7 @@ export default function SupplierDetail() {
       </div>
 
       {action?.kind === 'bill' ? <BillDialog supplier={s} onClose={() => setAction(null)} /> : null}
+      {action?.kind === 'lines' ? <BillLinesDialog bill={action.bill} onClose={() => setAction(null)} /> : null}
       {action?.kind === 'pay' ? (
         <MoneyDialog
           title={`Pay invoice ${action.bill.invoice_no}`}

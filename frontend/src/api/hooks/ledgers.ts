@@ -22,6 +22,14 @@ import type {
   WorkerDetail,
   WorkerOut,
 } from '../ledgerTypes';
+import type {
+  BillLineOut,
+  InventoryItemOut,
+  InventoryList,
+  MaterialOut,
+  MovementOut,
+  OpeningSession,
+} from '../inventoryTypes';
 import { invalidateMoney } from './invalidate';
 
 const LEDGER_KEYS = [
@@ -32,6 +40,7 @@ const LEDGER_KEYS = [
   'workers',
   'salary',
   'drawings',
+  'inventory',
   'audit',
 ];
 
@@ -50,7 +59,9 @@ export function useLedger<T = unknown>() {
     mutationFn: ({ path, body, method = 'post', idempotencyKey }: LedgerCall) =>
       method === 'patch'
         ? api.patch<T>(path, body)
-        : api.post<T>(path, body, idempotencyKey ? { idempotencyKey } : undefined),
+        : method === 'put'
+          ? api.put<T>(path, body)
+          : api.post<T>(path, body, idempotencyKey ? { idempotencyKey } : undefined),
     onSuccess: async () => {
       await invalidateLedgers(queryClient);
       await invalidateMoney(queryClient);
@@ -153,5 +164,48 @@ export function useDrawings(query: { start?: string; end?: string; include_voide
     queryKey: ['drawings', 'list', query],
     queryFn: () => api.get<DrawingList>('/drawings', { ...query }),
     placeholderData: keepPreviousData,
+  });
+}
+
+// ---------------------------------------------------------------- inventory (quantities for everyone, cost for the owner)
+export function useInventoryItems(params: { q?: string; low_only?: boolean; include_inactive?: boolean } = {}) {
+  return useQuery({
+    queryKey: ['inventory', 'items', params],
+    queryFn: () => api.get<InventoryList>('/inventory/items', { ...params }),
+    placeholderData: keepPreviousData,
+  });
+}
+export function useInventoryItem(id: number | null) {
+  return useQuery({
+    queryKey: ['inventory', 'item', id],
+    queryFn: () => api.get<InventoryItemOut>(`/inventory/items/${id}`),
+    enabled: id !== null,
+  });
+}
+export function useMovements(params: { item_id?: number; type?: string; limit: number; offset: number }) {
+  return useQuery({
+    queryKey: ['inventory', 'movements', params],
+    queryFn: () => api.get<{ items: MovementOut[]; total: number }>('/inventory/movements', { ...params }),
+    placeholderData: keepPreviousData,
+  });
+}
+export function useMaterials(enabled = true) {
+  return useQuery({
+    queryKey: ['inventory', 'materials'],
+    queryFn: () => api.get<{ items: MaterialOut[] }>('/inventory/materials'),
+    enabled,
+  });
+}
+export function useOpeningStock() {
+  return useQuery({
+    queryKey: ['inventory', 'opening'],
+    queryFn: () => api.get<{ items: OpeningSession[] }>('/inventory/opening'),
+  });
+}
+export function useBillLines(purchaseId: number | null) {
+  return useQuery({
+    queryKey: ['bills', 'lines', purchaseId],
+    queryFn: () => api.get<{ items: BillLineOut[] }>(`/purchases/${purchaseId}/lines`),
+    enabled: purchaseId !== null,
   });
 }

@@ -82,6 +82,8 @@ class Material(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(64), unique=True)
     density: Mapped[Decimal] = mapped_column(DecStr)
+    kind: Mapped[str] = mapped_column(String(20), server_default="sheet metal")
+    active: Mapped[bool] = mapped_column(server_default="1")
 
 
 class ThicknessOption(Base):
@@ -548,3 +550,144 @@ class OwnerDrawing(Voidable, Base):
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     __table_args__ = (CheckConstraint("amount_paise > 0", name="ck_drawing_positive"),)
+
+
+# ---------------------------------------------------------------- phase 5: inventory
+class MaterialDensityHistory(Base):
+    """A trail only (append-only): every calculation stores its own density copy."""
+    __tablename__ = "material_density_history"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    material_id: Mapped[int] = mapped_column(ForeignKey("materials.id"), index=True)
+    density: Mapped[Decimal] = mapped_column(DecStr)
+    effective_from: Mapped[date] = mapped_column(Date)
+    changed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class InventoryItem(Base):
+    """One kind of stock: material + thickness + size + sheet/offcut. Identical regular items share a row; every irregular
+    offcut is its own item (a partial unique index), so unrelated shapes are never averaged together."""
+    __tablename__ = "inventory_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    material_id: Mapped[int] = mapped_column(ForeignKey("materials.id"), index=True)
+    thickness_mm: Mapped[Decimal] = mapped_column(DecStr)
+    length_in: Mapped[Decimal] = mapped_column(DecStr)
+    width_in: Mapped[Decimal] = mapped_column(DecStr)
+    kind: Mapped[str] = mapped_column(String(8), default="sheet")
+    label: Mapped[str] = mapped_column(String(160))
+    min_stock_qty: Mapped[int | None] = mapped_column(Integer)
+    irregular: Mapped[bool] = mapped_column(default=False)
+    active: Mapped[bool] = mapped_column(default=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("kind in ('sheet','offcut')", name="ck_item_kind"),
+                      CheckConstraint("min_stock_qty IS NULL OR min_stock_qty >= 0", name="ck_item_min"))
+
+
+class PurchaseLine(Base):
+    """A line of a supplier bill: the supplier's own billing method stays visible; landed cost includes shared charges."""
+    __tablename__ = "purchase_lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    purchase_id: Mapped[int] = mapped_column(ForeignKey("purchases.id"), index=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("inventory_items.id"), index=True)
+    billing_unit: Mapped[str] = mapped_column(String(5))
+    billed_qty: Mapped[Decimal] = mapped_column(DecStr)
+    unit_price: Mapped[Decimal] = mapped_column(DecStr)
+    line_amount_paise: Mapped[int] = mapped_column(Integer)
+    received_sheets: Mapped[int] = mapped_column(Integer)
+    weight_calc_kg: Mapped[Decimal] = mapped_column(DecStr)
+    density_used: Mapped[Decimal] = mapped_column(DecStr)
+    weight_measured_kg: Mapped[Decimal | None] = mapped_column(DecStr)
+    weight_basis: Mapped[str] = mapped_column(String(10))
+    allocated_charges_paise: Mapped[int] = mapped_column(Integer)
+    landed_cost_paise: Mapped[int] = mapped_column(Integer)
+    cost_per_sheet_paise: Mapped[int] = mapped_column(Integer)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("billing_unit in ('kg','sheet')", name="ck_line_unit"),
+                      CheckConstraint("line_amount_paise > 0", name="ck_line_amount"),
+                      CheckConstraint("received_sheets > 0", name="ck_line_received"),
+                      CheckConstraint("weight_basis in ('calculated','measured')", name="ck_line_basis"),
+                      CheckConstraint("allocated_charges_paise >= 0", name="ck_line_charges"),
+                      CheckConstraint("landed_cost_paise > 0", name="ck_line_landed"))
+
+
+class OpeningStockSession(Base):
+    __tablename__ = "opening_stock_sessions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    count_date: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(9), default="draft")
+    note: Mapped[str | None] = mapped_column(Text)
+    counted_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finalized_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    finalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (CheckConstraint("status in ('draft','finalized')", name="ck_opening_status"),)
+
+
+class OpeningStockLine(Base):
+    __tablename__ = "opening_stock_lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("opening_stock_sessions.id"), index=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("inventory_items.id"), index=True)
+    qty: Mapped[int] = mapped_column(Integer)
+    unit_cost_paise: Mapped[int | None] = mapped_column(Integer)     # None = unpriced (a cost the owner has not supplied yet)
+    weight_kg: Mapped[Decimal | None] = mapped_column(DecStr)
+    note: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (UniqueConstraint("session_id", "item_id", name="uq_opening_line"),
+                      CheckConstraint("qty > 0", name="ck_opening_qty"),
+                      CheckConstraint("unit_cost_paise IS NULL OR unit_cost_paise >= 0", name="ck_opening_cost"))
+
+
+class StockCount(Base):
+    __tablename__ = "stock_counts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    count_date: Mapped[date] = mapped_column(Date)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class StockCountLine(Base):
+    __tablename__ = "stock_count_lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    count_id: Mapped[int] = mapped_column(ForeignKey("stock_counts.id"), index=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("inventory_items.id"), index=True)
+    expected_qty: Mapped[int] = mapped_column(Integer)
+    counted_qty: Mapped[int] = mapped_column(Integer)
+    variance_qty: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (UniqueConstraint("count_id", "item_id", name="uq_count_line"),
+                      CheckConstraint("counted_qty >= 0", name="ck_count_qty"))
+
+
+class StockMovement(Base):
+    """The append-only stock ledger. Stock on hand and its value are sums of this table, never stored."""
+    __tablename__ = "stock_movements"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("inventory_items.id"), index=True)
+    moved_on: Mapped[date] = mapped_column(Date, index=True)
+    type: Mapped[str] = mapped_column(String(20))
+    qty: Mapped[int] = mapped_column(Integer)                    # signed: + in, - out
+    unit_cost_paise: Mapped[int | None] = mapped_column(Integer)
+    total_cost_paise: Mapped[int | None] = mapped_column(Integer)   # signed like qty; None when unpriced
+    cost_status: Mapped[str] = mapped_column(String(8))
+    ref_purchase_line_id: Mapped[int | None] = mapped_column(ForeignKey("purchase_lines.id"))
+    ref_job_id: Mapped[int | None] = mapped_column(ForeignKey("jobs.id"), index=True)
+    ref_session_id: Mapped[int | None] = mapped_column(ForeignKey("opening_stock_sessions.id"))
+    ref_count_id: Mapped[int | None] = mapped_column(ForeignKey("stock_counts.id"))
+    ref_shortage_id: Mapped[int | None] = mapped_column(Integer)
+    unit_cost_basis: Mapped[str | None] = mapped_column(String(15))
+    reason: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (
+        CheckConstraint("qty <> 0", name="ck_movement_qty"),
+        CheckConstraint("type in ('opening','purchase','purchase_reversal','issue','offcut_in','adjust_plus',"
+                        "'adjust_minus','damage_job','damage_general','count_correction','return_unused',"
+                        "'reclass_out','reclass_in')", name="ck_movement_type"),
+        CheckConstraint("cost_status in ('priced','unpriced')", name="ck_movement_status"),
+        CheckConstraint("(cost_status = 'priced') = (total_cost_paise IS NOT NULL)", name="ck_movement_priced"),
+        CheckConstraint("total_cost_paise IS NULL OR (qty > 0) = (total_cost_paise >= 0) OR total_cost_paise = 0",
+                        name="ck_movement_sign"),
+    )

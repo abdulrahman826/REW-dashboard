@@ -195,6 +195,8 @@ def void_bill(s: Session, user: User, bill_id: int, reason: str) -> Purchase:
     paid, alloc = _settled(s, [bill.id])[bill.id]
     if paid or alloc:
         raise ValueError("this bill has payments or allocated advances: void those first")
+    from rinaaz import inventory
+    inventory.reverse_bill_stock(s, user, bill, date.today())     # the sheets leave stock, or the void is refused
     lg.void_row(s, user, "purchase", bill, reason, BILL_FIELDS)
     return bill
 
@@ -298,7 +300,9 @@ def account(s: Session, supplier_id: int, today: date | None = None) -> dict:
     adv_ids = [a.id for a in advances]
     allocations = list(s.scalars(select(SupplierAdvanceAllocation).where(SupplierAdvanceAllocation.advance_id.in_(adv_ids))
                                  .order_by(SupplierAdvanceAllocation.id.desc()))) if adv_ids else []
-    return {"supplier": sup, "bills": bills, "figures": bill_figures(s, bills, today), "payments": payments,
+    from rinaaz.models import PurchaseLine
+    with_lines = set(s.scalars(select(PurchaseLine.purchase_id).where(PurchaseLine.purchase_id.in_(ids)))) if ids else set()
+    return {"supplier": sup, "bills": bills, "figures": bill_figures(s, bills, today), "payments": payments, "with_lines": with_lines,
             "advances": advances, "allocations": allocations,
             "remaining": {a.id: (0 if a.voided_at else advance_remaining(s, a)) for a in advances},
             **supplier_balances(s, [supplier_id], today)[supplier_id]}

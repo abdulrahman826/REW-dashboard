@@ -11,7 +11,10 @@ from tests.test_cli_ops import home, run          # noqa: F401  (home is a fixtu
 
 FIXTURES = Path(__file__).parent / "fixtures"
 CHAIN = ["3->4 add schema_migrations (no data change)", "4->5 order lifecycle, payment history, refunds",
-         "5->6 suppliers, expenses, workers and salaries, drawings"]
+         "5->6 suppliers, expenses, workers and salaries, drawings",
+         "6->7 inventory items, stock ledger, opening stock, purchase lines"]
+NEW_V7 = {"material_density_history", "inventory_items", "purchase_lines", "opening_stock_sessions",
+          "opening_stock_lines", "stock_counts", "stock_count_lines", "stock_movements"}
 NEW_CUSTOMER = "INSERT INTO customers (name, name_key, created_at) VALUES ('Test Customer W', 'test customer w', '2026-10-21 00:00:00')"
 
 
@@ -95,15 +98,16 @@ def test_runner_migrates_3_to_4_and_loses_nothing(tmp_path):
     assert migrations.run_steps(con, pre_backup="rinaaz-x.db") == CHAIN
     after_counts = migrations.table_counts(con)
     new_tables = {"schema_migrations", "job_events", "payment_adjustments", "customer_refunds", "credit_forfeitures"} | \
+        NEW_V7 | \
         {"suppliers", "purchases", "supplier_payments", "supplier_advances", "supplier_advance_allocations", "expense_categories", "expenses", "expense_revisions", "expense_payments", "workers", "salary_history", "salary_periods", "salary_adjustments", "worker_advances", "advance_recoveries", "salary_payments", "owner_drawings"}
     assert {t: n for t, n in after_counts.items() if t not in new_tables | {"payment_modes"}} == \
         {t: n for t, n in before[0].items() if t != "payment_modes"}
     assert after_counts["payment_modes"] == before[0]["payment_modes"] + 5
     assert migrations.legacy_totals(con) == before[1]
     assert con.execute("SELECT version, pre_backup FROM schema_migrations ORDER BY 1").fetchall() == \
-        [(4, "rinaaz-x.db"), (5, "rinaaz-x.db"), (6, "rinaaz-x.db")]
+        [(v, "rinaaz-x.db") for v in range(4, SCHEMA_VERSION + 1)]
     assert migrations.run_steps(con) == []                                    # rerun is a no-op
-    assert con.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 3
+    assert con.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == SCHEMA_VERSION - 3
     con.close()
 
 
@@ -130,7 +134,7 @@ def test_startup_refuses_an_older_database_and_says_how_to_upgrade(tmp_path):
     path = load_v3(tmp_path / "a.db")
     with pytest.raises(UpgradeRequired, match="migrate") as e:
         init_db(make_engine(f"sqlite:///{path}"))
-    assert isinstance(e.value, SchemaMismatch) and (e.value.found, e.value.expected) == ("3", "6")
+    assert isinstance(e.value, SchemaMismatch) and (e.value.found, e.value.expected) == ("3", str(SCHEMA_VERSION))
     assert version(path) == "3"                                               # startup never migrates
 
 
@@ -147,7 +151,7 @@ def test_dry_run_reports_and_never_changes_the_live_file(live):
     before = live["db"].read_bytes()
     res = backup.dry_run(live["db"])
     assert res.dry_run and res.source_version == 3 and res.applied == CHAIN
-    assert res.counts_after["schema_migrations"] == 3 and res.counts_before["jobs"] == res.counts_after["jobs"] == 3
+    assert res.counts_after["schema_migrations"] == SCHEMA_VERSION - 3 and res.counts_before["jobs"] == res.counts_after["jobs"] == 3
     assert live["db"].read_bytes() == before and version(live["db"]) == "3"
     assert not list(live["db"].parent.glob(".staging*")) and not list(live["db"].parent.glob("replaced*"))
 
@@ -161,10 +165,10 @@ def test_dry_run_of_a_current_database_applies_nothing(tmp_path):
 # ---------------------------------------------------------------- staged upgrade / restore
 def test_staged_upgrade_replaces_the_live_file_only_at_the_end(live):
     res = backup.staged_replace(live["src"], live["db"], live["bdir"], pre_backup=live["info"].name)
-    assert version(live["db"]) == "6" and res.applied and res.source_version == 3
+    assert version(live["db"]) == str(SCHEMA_VERSION) and res.applied and res.source_version == 3
     now = dump(live["db"])
     assert same_data(now, live["original"])
-    assert {r[0]: r[3] for r in now["schema_migrations"]} == {4: live["info"].name, 5: live["info"].name, 6: live["info"].name}
+    assert {r[0]: r[3] for r in now["schema_migrations"]} == {v: live["info"].name for v in range(4, SCHEMA_VERSION + 1)}
     assert dump(res.pre) == live["original"] and backup.verify_backup(res.pre).verified
     assert dump(res.kept / "r.db") == live["original"]                         # replaced files are kept, never deleted
     assert not list(live["db"].parent.glob(".staging*"))
@@ -179,17 +183,17 @@ def test_a_current_version_backup_restores_with_no_migration(tmp_path):
     fresh_db(path)
     info = backup.create_backup(path, tmp_path / "b")
     res = backup.staged_replace(tmp_path / "b" / info.name, path, tmp_path / "b")
-    assert res.applied == [] and version(path) == "6"
+    assert res.applied == [] and version(path) == str(SCHEMA_VERSION)
 
 
 def test_a_backup_newer_than_the_program_is_refused(live):
     con = sqlite3.connect(live["src"])
-    con.execute("UPDATE meta SET value='7' WHERE key='schema_version'")
+    con.execute("UPDATE meta SET value='99' WHERE key='schema_version'")
     con.commit(); con.close()
     import hashlib, json
     manifest = live["src"].with_suffix(".json")
     data = json.loads(manifest.read_text())
-    data.update(schema_version=7, sha256=hashlib.sha256(live["src"].read_bytes()).hexdigest())
+    data.update(schema_version=99, sha256=hashlib.sha256(live["src"].read_bytes()).hexdigest())
     manifest.write_text(json.dumps(data))
     before = live["db"].read_bytes()
     with pytest.raises(backup.RestoreRefused, match="schema"):
@@ -256,7 +260,7 @@ def test_failure_injected_at_each_of_the_eight_steps_leaves_the_live_database_wh
     assert not list(live["db"].parent.glob(".staging*")) and not list(live["db"].parent.glob("replaced*"))
     assert not Path(f"{live['db']}-wal").exists()
     backup.staged_replace(live["src"], live["db"], live["bdir"])               # and the same upgrade then succeeds
-    assert version(live["db"]) == "6"
+    assert version(live["db"]) == str(SCHEMA_VERSION)
 
 
 def test_keep_staging_leaves_the_failed_copy_for_diagnosis(live):
@@ -303,13 +307,13 @@ def test_cli_migrate_dry_run_then_apply(home):                                  
     before = db.read_bytes()
     dry = run(home, "migrate", "--dry-run")
     assert dry.returncode == 0, dry.stderr
-    assert "dry run: schema 3 -> 6" in dry.stdout and "the live database was not changed" in dry.stdout
+    assert f"dry run: schema 3 -> {SCHEMA_VERSION}" in dry.stdout and "the live database was not changed" in dry.stdout
     assert db.read_bytes() == before
     plan = run(home, "migrate")
     assert plan.returncode == 2 and "--yes" in plan.stdout and db.read_bytes() == before
     done = run(home, "migrate", "--yes")
     assert done.returncode == 0, done.stderr
-    assert "pre-migration backup rinaaz-" in done.stdout and "upgraded" in done.stdout and version(db) == "6"
+    assert "pre-migration backup rinaaz-" in done.stdout and "upgraded" in done.stdout and version(db) == str(SCHEMA_VERSION)
     again = run(home, "migrate", "--yes")
     assert again.returncode == 0 and "nothing to do" in again.stdout
     assert run(home, "doctor").returncode == 0
@@ -337,7 +341,7 @@ def test_cli_restore_of_a_v3_backup_goes_through_the_staged_upgrade(home):      
     con.commit(); con.close()
     r = run(home, "restore", info.name, "--yes")
     assert r.returncode == 0, r.stderr
-    assert "upgraded from schema 3" in r.stdout and "previous database saved as" in r.stdout and version(db) == "6"
+    assert "upgraded from schema 3" in r.stdout and "previous database saved as" in r.stdout and version(db) == str(SCHEMA_VERSION)
     assert "Changed" not in [row[0] for row in sqlite3.connect(db).execute("SELECT name FROM customers")]
 
 

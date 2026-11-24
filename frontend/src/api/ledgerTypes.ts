@@ -51,6 +51,8 @@ export interface BillOut {
   outstanding_paise: number;
   status: BillStatus;
   overdue: boolean;
+  /** only on the supplier account: the bill already has its sheets */
+  has_lines?: boolean;
 }
 export interface SupplierAccount extends Omit<SupplierOut, keyof SupplierBalances>, SupplierBalances {
   bills: BillOut[];
@@ -220,7 +222,7 @@ export interface DrawingList {
 export interface LedgerCall {
   path: string;
   body?: unknown;
-  method?: 'post' | 'patch';
+  method?: 'post' | 'patch' | 'put';
   /** money-creating posts carry one; see lib/idempotency */
   idempotencyKey?: string;
 }

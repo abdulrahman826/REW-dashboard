@@ -1,4 +1,5 @@
 """Users, own-password change and the health endpoint."""
+from rinaaz.db import SCHEMA_VERSION
 import pytest
 from fastapi.testclient import TestClient
 
@@ -21,7 +22,7 @@ def uid(c, name):
 # ---- health ----
 def test_health_needs_no_cookie_and_returns_no_data(api_app):
     r = TestClient(api_app).get("/api/health")
-    assert r.status_code == 200 and r.json() == {"status": "ok", "schema_version": 6}
+    assert r.status_code == 200 and r.json() == {"status": "ok", "schema_version": SCHEMA_VERSION}
 
 
 # ---- list / create ----

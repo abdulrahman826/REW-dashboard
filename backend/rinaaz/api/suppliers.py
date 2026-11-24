@@ -23,7 +23,7 @@ def _account_out(s, acc: dict) -> dict:
     return {
         **supplier_out(sup, {k: acc[k] for k in ("outstanding_paise", "overdue_paise", "bills_open",
                                                   "advance_remaining_paise", "net_paise")}),
-        "bills": [bill_out(b, figs[b.id]) for b in acc["bills"]],
+        "bills": [{**bill_out(b, figs[b.id]), "has_lines": b.id in acc["with_lines"]} for b in acc["bills"]],
         "payments": [row_out(p, modes, "paid_on", purchase_id=p.purchase_id, invoice_no=bills[p.purchase_id].invoice_no)
                      for p in acc["payments"]],
         "advances": [row_out(a, modes, "paid_on", remaining_paise=acc["remaining"][a.id]) for a in acc["advances"]],

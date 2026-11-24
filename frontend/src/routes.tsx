@@ -28,6 +28,7 @@ const ScrapPage = lazy(() => import('./pages/scrap/ScrapPage'));
 const SettingsPage = lazy(() => import('./pages/settings/SettingsPage'));
 const BackupsPage = lazy(() => import('./pages/admin/BackupsPage'));
 const AuditPage = lazy(() => import('./pages/admin/AuditPage'));
+const InventoryPage = lazy(() => import('./pages/inventory/InventoryPage'));
 const ExpensesPage = lazy(() => import('./pages/expenses/ExpensesPage'));
 const SuppliersList = lazy(() => import('./pages/suppliers/SuppliersList'));
 const SupplierDetail = lazy(() => import('./pages/suppliers/SupplierDetail'));
@@ -88,6 +89,7 @@ export function AppRoutes() {
               </RequireRole>
             }
           />
+          <Route path="inventory" element={<InventoryPage />} />
           <Route path="expenses" element={<ExpensesPage />} />
           <Route
             path="suppliers"

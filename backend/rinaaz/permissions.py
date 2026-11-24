@@ -6,11 +6,12 @@ statement, a salary, a supplier or a drawing. Per-user switches are deferred (RD
 access is revoked by deactivating the account."""
 
 SHARED = {
-    "orders", "payments.record", "expenses.write",       # what a worker may do
+    "orders", "payments.record", "expenses.write", "inventory.view_qty",       # what a worker may do
 }
 OWNER_ONLY = {
     "payments.void", "expenses.void", "expenses.manage_categories", "expenses.history", "expenses.totals",
     "suppliers.manage", "workers.manage", "salary.manage", "drawings.manage", "finance.view",
+    "inventory.view_cost", "inventory.adjust", "shortage.resolve", "inventory.reclassify",
 }
 ALL = SHARED | OWNER_ONLY
 ROLE_CAPS: dict[str, frozenset[str]] = {"owner": frozenset(ALL), "assistant": frozenset(SHARED)}
