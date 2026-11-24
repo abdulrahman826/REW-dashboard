@@ -66,7 +66,9 @@ OWNER_ONLY_ROUTES = {("POST", "/api/payments/{payment_id}/void"), ("POST", "/api
         # phase 6: shortages, offcuts and reclassification are the owner's (a worker may read, issue, damage and close out)
         ("GET", "/inventory/shortages"), ("POST", "/inventory/shortages/{shortage_id}/resolve"), ("GET", "/inventory/offcuts"),
         ("POST", "/inventory/offcuts/{offcut_id}/weigh"), ("POST", "/inventory/offcuts/{offcut_id}/to-scrap"),
-        ("POST", "/jobs/{job_id}/scrap-to-offcut"), ("GET", "/inventory/needs-review")]}
+        ("POST", "/jobs/{job_id}/scrap-to-offcut"), ("GET", "/inventory/needs-review"),
+        # phase 7: finance
+        ("GET", "/finance/statement"), ("GET", "/finance/cash-flow"), ("GET", "/finance/balances")]}
 H = lambda key: {"Idempotency-Key": key}                                                       # noqa: E731
 # placeholders whose meaning differs per route: template -> {placeholder: ids key}
 ALIAS = {
@@ -367,6 +369,9 @@ def routes(ids, role="owner"):
         ("POST", "/api/jobs/{job_id}/scrap-to-offcut", {"json": {"source_item_id": ids["item_id"], "length_in": 5, "width_in": 5,
                                                                 "weight_measured_kg": 0.2, "reason": "usable"}}),
         ("GET", "/api/inventory/needs-review", {}),
+        ("GET", "/api/finance/statement", {"params": {"start": "2026-10-01", "end": "2026-11-01"}}),
+        ("GET", "/api/finance/cash-flow", {"params": {"start": "2026-10-01", "end": "2026-11-01"}}),
+        ("GET", "/api/finance/balances", {}),
         ("POST", "/api/logout", {}),
     ]
     out = []

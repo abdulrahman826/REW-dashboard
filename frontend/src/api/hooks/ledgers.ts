@@ -22,6 +22,7 @@ import type {
   WorkerDetail,
   WorkerOut,
 } from '../ledgerTypes';
+import type { Balances, CashFlow, Statement } from '../financeTypes';
 import type {
   BillLineOut,
   JobMaterial,
@@ -45,6 +46,7 @@ const LEDGER_KEYS = [
   'salary',
   'drawings',
   'inventory',
+  'finance',
   'audit',
 ];
 
@@ -244,5 +246,27 @@ export function useNeedsReview(enabled = true) {
     queryKey: ['inventory', 'needs-review'],
     queryFn: () => api.get<NeedsReview>('/inventory/needs-review'),
     enabled,
+  });
+}
+
+// ---------------------------------------------------------------- finance (owner)
+export function useStatement(start: string, end: string, enabled = true) {
+  return useQuery({
+    queryKey: ['finance', 'statement', start, end],
+    queryFn: () => api.get<Statement>('/finance/statement', { start, end }),
+    enabled,
+  });
+}
+export function useCashFlow(start: string, end: string, enabled = true) {
+  return useQuery({
+    queryKey: ['finance', 'cash-flow', start, end],
+    queryFn: () => api.get<CashFlow>('/finance/cash-flow', { start, end }),
+    enabled,
+  });
+}
+export function useBalances() {
+  return useQuery({
+    queryKey: ['finance', 'balances'],
+    queryFn: () => api.get<Balances>('/finance/balances'),
   });
 }

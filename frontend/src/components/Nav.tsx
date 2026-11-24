@@ -19,6 +19,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/suppliers', label: 'Suppliers', ownerOnly: true },
   { to: '/workers', label: 'Workers', ownerOnly: true },
   { to: '/drawings', label: 'Owner drawings', ownerOnly: true },
+  { to: '/finance', label: 'Finance', ownerOnly: true },
   { to: '/reports', label: 'Reports', ownerOnly: true },
   { to: '/scrap', label: 'Scrap sales', ownerOnly: true },
   { to: '/settings', label: 'Settings', ownerOnly: true },

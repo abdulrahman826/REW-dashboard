@@ -1,6 +1,12 @@
 import { Link } from 'react-router-dom';
 import { useDashboard } from '../api/hooks/dashboard';
-import type { DashboardOwner, DueItem, JobOut, ReportSeriesRow } from '../api/types';
+import type {
+  Dashboard as DashboardData,
+  DashboardOwner,
+  DueItem,
+  JobOut,
+  ReportSeriesRow,
+} from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { Badge } from '../components/Badge';
 import { ChartCard } from '../components/ChartCard';
@@ -12,7 +18,7 @@ import { PageHeader } from '../components/PageHeader';
 import { BilledCollectedChart, ProfitChart, chartPoints } from '../components/seriesCharts';
 import { Table, type Column } from '../components/Table';
 import { Tile } from '../components/Tile';
-import { formatDate, formatDateTime, formatKg } from '../lib/format';
+import { formatDate, formatDateTime, formatKg, formatRupees } from '../lib/format';
 
 export const ROUNDING_NOTE = 'Amounts are rounded to whole rupees (half-up, provisional)';
 export const PROFIT_DEFINITION =
@@ -82,6 +88,8 @@ export default function Dashboard() {
           </section>
 
           {isOwner ? <OwnerMonth owner={owner} loading={loading} /> : null}
+
+          <WorkAndStock data={data} owner={owner} />
 
           <section aria-labelledby="dash-owed">
             <h2 id="dash-owed" className="section-title">
@@ -349,6 +357,65 @@ function WeeklyCharts({ rows }: { rows: ReportSeriesRow[] }) {
             </div>
           }
         />
+      </div>
+    </section>
+  );
+}
+
+/** Work in hand, low stock and (owner) the month's operating picture, supplier and salary liabilities, items to review. */
+function WorkAndStock({ data, owner }: { data: DashboardData | undefined; owner: DashboardOwner | null }) {
+  if (!data?.orders_in_work) return null;
+  const f = owner?.finance_month;
+  const low = data.low_stock ?? [];
+  return (
+    <section aria-labelledby="dash-work">
+      <h2 id="dash-work" className="section-title">
+        Work and stock
+      </h2>
+      <div className="tiles">
+        <Tile label="Orders waiting" value={data.orders_in_work.pending} note="Confirmed, not started" />
+        <Tile label="Orders in progress" value={data.orders_in_work.in_progress} />
+        <Tile
+          label="Low stock"
+          value={low.length}
+          note={
+            low.length
+              ? low.map((x) => `${x.label}: ${x.on_hand}`).join('; ')
+              : 'Nothing is below its low-stock level'
+          }
+        />
+        {owner && f ? (
+          <>
+            <Tile
+              label="Operating profit this month"
+              value={<Money paise={f.operating_profit_paise} />}
+              note={
+                f.provisional ? 'Provisional: see Finance for the reasons' : 'Management figure, not audited'
+              }
+            />
+            <Tile
+              label="Net cash this month"
+              value={<Money paise={f.net_cash_paise} />}
+              note="Cash in less cash out"
+            />
+            <Tile
+              label="We owe suppliers"
+              value={<Money paise={f.supplier_payable_paise} />}
+              note={
+                f.supplier_overdue_paise
+                  ? `of which overdue: ${formatRupees(f.supplier_overdue_paise, 'paise')}`
+                  : 'Nothing overdue'
+              }
+            />
+            <Tile label="Salary still to pay" value={<Money paise={f.salary_payable_paise} />} />
+            <Tile label="Stock value" value={<Money paise={f.stock_value_paise} />} note="At average cost" />
+            <Tile
+              label="Needs your review"
+              value={(owner.needs_review?.open_shortages ?? 0) + (owner.needs_review?.unweighed_offcuts ?? 0)}
+              note={<Link to="/inventory">Stock shortages and unweighed offcuts</Link>}
+            />
+          </>
+        ) : null}
       </div>
     </section>
   );

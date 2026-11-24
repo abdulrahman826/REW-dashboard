@@ -636,12 +636,26 @@ export interface DashboardAssistant {
   outstanding_total_paise: number;
   recent_orders: JobOut[];
   top_dues: DueItem[];
+  /** orders waiting or being worked on, and stock that is low (item and quantity only) */
+  orders_in_work?: { pending: number; in_progress: number };
+  low_stock?: { label: string; on_hand: number; min_stock_qty: number | null }[];
 }
 export interface DashboardOwner extends DashboardAssistant {
   month: ReportSummary;
   credit_total_paise: number;
   rates_to_review: number;
   series_weekly: ReportSeriesRow[];
+  orders_by_status?: Record<'pending' | 'in_progress' | 'completed' | 'cancelled' | 'legacy', number>;
+  finance_month?: {
+    operating_profit_paise: number;
+    provisional: boolean;
+    net_cash_paise: number;
+    supplier_payable_paise: number;
+    supplier_overdue_paise: number;
+    salary_payable_paise: number;
+    stock_value_paise: number;
+  };
+  needs_review?: { open_shortages: number; unweighed_offcuts: number };
 }
 export type Dashboard = DashboardOwner | DashboardAssistant;
 

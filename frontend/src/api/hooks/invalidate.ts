@@ -19,6 +19,8 @@ export function invalidateMoney(queryClient: QueryClient): Promise<void> {
         'reports',
         'estimates',
         'scrap',
+        'finance',
+        'inventory',
         'audit',
       ].includes(String(q.queryKey[0])),
   });

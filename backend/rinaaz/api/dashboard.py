@@ -5,10 +5,10 @@ from datetime import date, timedelta
 from fastapi import APIRouter
 from sqlalchemy import func, select
 
-from rinaaz import reports, services as svc
+from rinaaz import finance, inventory as inv, jobcost, reports, services as svc
 from rinaaz.api.deps import DB, Me
 from rinaaz.api.serializers import job_out
-from rinaaz.models import Job, User
+from rinaaz.models import Job, OffcutRecord, StockShortage, User
 
 router = APIRouter()
 RECENT, TOP_DUES, WEEKS = 10, 5, 8
@@ -22,11 +22,27 @@ def build(s, user: User, today: date) -> dict:
            "outstanding_total_paise": day["outstanding_now_paise"],
            "recent_orders": [job_out(s, j, user, paid, name) for j, name, paid in rows],
            "top_dues": svc.dues(s, limit=TOP_DUES)["items"]}
+    out["orders_in_work"] = {k: s.scalar(select(func.count()).select_from(Job).where(Job.deleted_at.is_(None), Job.status == k))
+                             for k in ("pending", "in_progress")}
+    out["low_stock"] = [{"label": r["item"].label, "on_hand": r["stock"].qty, "min_stock_qty": r["item"].min_stock_qty}
+                        for r in inv.list_items(s, low_only=True)][:10]                  # item and quantity only, never a cost
     if user.role != "owner":
         return out
     monday = today - timedelta(days=today.weekday())
     first_week = monday - timedelta(days=7 * (WEEKS - 1))
-    return {**out, "month": reports.summary(s, today.replace(day=1), tomorrow),   # month to date
+    first = today.replace(day=1)
+    statement, cash = finance.statement(s, first, tomorrow), finance.cash_flow(s, first, tomorrow)
+    bal = finance.balances(s)
+    shorts = sum(1 for sh in s.scalars(select(StockShortage)) if jobcost.open_qty(s, sh) > 0)
+    unweighed = sum(1 for o in s.scalars(select(OffcutRecord)) if jobcost.is_provisional(s, o))
+    return {**out, "month": reports.summary(s, first, tomorrow),   # month to date
+            "orders_by_status": {k: s.scalar(select(func.count()).select_from(Job).where(Job.deleted_at.is_(None), Job.status == k))
+                                 for k in ("pending", "in_progress", "completed", "cancelled", "legacy")},
+            "finance_month": {"operating_profit_paise": statement["operating_profit_paise"], "provisional": statement["provisional"],
+                              "net_cash_paise": cash["net_paise"], "supplier_payable_paise": bal["supplier_payable_paise"],
+                              "supplier_overdue_paise": bal["supplier_overdue_paise"], "salary_payable_paise": bal["salary_payable_paise"],
+                              "stock_value_paise": bal["stock_value_paise"]},
+            "needs_review": {"open_shortages": shorts, "unweighed_offcuts": unweighed},
             "credit_total_paise": day["credit_now_paise"],
             "rates_to_review": s.scalar(select(func.count()).select_from(Job).where(
                 Job.deleted_at.is_(None), Job.kind == "cut", Job.rates_source == "default")),

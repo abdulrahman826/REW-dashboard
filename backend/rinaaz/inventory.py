@@ -500,5 +500,8 @@ def reverse_bill_stock(s: Session, user: User, bill: Purchase, when: date) -> No
             label = s.get(InventoryItem, item_id).label
             raise ValueError(f"the sheets of {label} from this bill have been used or adjusted: it cannot be voided")
     for ln in lines:
-        put_in(s, user, ln.item_id, "purchase_reversal", -ln.received_sheets, when, total_cost_paise=-ln.landed_cost_paise,
+        # dated like the purchase it undoes: a voided bill never existed, so the finance statements see no trace of it
+        origin = s.scalar(select(StockMovement.moved_on).where(StockMovement.ref_purchase_line_id == ln.id,
+                                                                StockMovement.type == "purchase")) or when
+        put_in(s, user, ln.item_id, "purchase_reversal", -ln.received_sheets, origin, total_cost_paise=-ln.landed_cost_paise,
                basis="average", reason="bill voided", ref_purchase_line_id=ln.id)

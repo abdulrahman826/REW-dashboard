@@ -70,6 +70,7 @@ SupplierManager = Annotated[User, Depends(needs("suppliers.manage"))]
 WorkerManager = Annotated[User, Depends(needs("workers.manage"))]
 SalaryManager = Annotated[User, Depends(needs("salary.manage"))]
 DrawingManager = Annotated[User, Depends(needs("drawings.manage"))]
+FinanceViewer = Annotated[User, Depends(needs("finance.view"))]
 InventoryViewer = Annotated[User, Depends(needs("inventory.view_qty"))]
 InventoryAdmin = Annotated[User, Depends(needs("inventory.adjust"))]
 

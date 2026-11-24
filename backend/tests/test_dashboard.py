@@ -76,7 +76,8 @@ def data(session, user):
 def test_owner_dashboard_figures(session, user, data):
     out = dash.build(session, user, TODAY)
     assert set(out) == {"today", "month", "outstanding_total_paise", "credit_total_paise", "rates_to_review",
-                        "series_weekly", "recent_orders", "top_dues"}
+                        "series_weekly", "recent_orders", "top_dues", "orders_in_work", "low_stock", "orders_by_status",
+                        "finance_month", "needs_review"}
     # today 10-21: orders 1 + 2 = 1450 + 1595 = 3045 billed; collected = order 1's 1450
     assert out["today"] == {"orders": 2, "billed_paise": 304_500, "collected_paise": 145_000}
     m = out["month"]
@@ -130,7 +131,7 @@ def test_owner_dashboard_lists(session, user, data):
 
 def test_assistant_dashboard_has_only_the_allowed_keys_and_no_owner_data(session, user, asst, data):
     out = dash.build(session, asst, TODAY)
-    assert set(out) == {"today", "outstanding_total_paise", "recent_orders", "top_dues"}
+    assert set(out) == {"today", "outstanding_total_paise", "recent_orders", "top_dues", "orders_in_work", "low_stock"}
     assert out["today"] == {"orders": 2, "billed_paise": 304_500, "collected_paise": 145_000}
     assert out["outstanding_total_paise"] == 544_500
     assert [o["order_no"] for o in out["recent_orders"]] == [7, 2, 1, 3, 6, 4, 5]
@@ -146,7 +147,8 @@ def test_empty_database_dashboard_is_all_zero(session, user, asst):
     assert (owner["outstanding_total_paise"], owner["credit_total_paise"], owner["rates_to_review"]) == (0, 0, 0)
     assert len(owner["series_weekly"]) == 8 and owner["recent_orders"] == [] and owner["top_dues"] == []
     assert dash.build(session, asst, TODAY) == {"today": {"orders": 0, "billed_paise": 0, "collected_paise": 0},
-                                               "outstanding_total_paise": 0, "recent_orders": [], "top_dues": []}
+                                               "outstanding_total_paise": 0, "recent_orders": [], "top_dues": [],
+                                               "orders_in_work": {"pending": 0, "in_progress": 0}, "low_stock": []}
 
 
 @pytest.mark.parametrize("today,first_week,month_start,month_end", [
@@ -186,7 +188,7 @@ def test_api_dashboard_owner_and_assistant(api_owner, api_asst):
     asst = api_asst.get("/api/dashboard")
     assert asst.status_code == 200
     a = asst.json()
-    assert set(a) == {"today", "outstanding_total_paise", "recent_orders", "top_dues"}
+    assert set(a) == {"today", "outstanding_total_paise", "recent_orders", "top_dues", "orders_in_work", "low_stock"}
     assert a["today"] == body["today"] and a["outstanding_total_paise"] == 145_000
     assert forbidden_keys(a) == set()
     assert "627.99" not in asst.text and "default" not in asst.text
