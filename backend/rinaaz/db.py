@@ -41,7 +41,7 @@ MORE_PAYMENT_MODES = ["UPI", "Bank transfer", "NEFT/IMPS/RTGS", "Cheque", "Other
 DEFAULT_DENSITY = Decimal("8.2")  # owner decision 2026-10-21
 
 
-SCHEMA_VERSION = 5  # bump with any table/column change AND add a step to rinaaz.migrations (D-17)
+SCHEMA_VERSION = 6  # bump with any table/column change AND add a step to rinaaz.migrations (D-17)
 
 
 class SchemaMismatch(Exception):
@@ -73,7 +73,7 @@ def _stored_version(engine) -> str | None:
 
 
 def init_db(engine) -> None:
-    from rinaaz import migrations, schema_v5
+    from rinaaz import migrations, schema_v5, schema_v6
     from rinaaz.models import Base, Material, Meta, PaymentMode, SchemaMigration, ThicknessOption
 
     if inspect(engine).get_table_names():   # existing database: only verify it; an older one is migrated offline
@@ -85,6 +85,8 @@ def init_db(engine) -> None:
     Base.metadata.create_all(engine)
     with engine.begin() as conn:                      # triggers and the partial index (not declarable in SQLAlchemy)
         schema_v5.ensure_objects(conn.exec_driver_sql)
+        schema_v6.ensure_objects(conn.exec_driver_sql)
+        schema_v6.seed_categories(conn.exec_driver_sql)
     with make_session_factory(engine)() as s:
         if s.get(Meta, "schema_version") is None:
             s.add(Meta(key="schema_version", value=str(SCHEMA_VERSION)))

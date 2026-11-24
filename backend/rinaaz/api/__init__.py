@@ -10,8 +10,8 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from rinaaz import logging_setup
 from rinaaz.api import errors
-from rinaaz.api import (audit, auth, backups, customers, dashboard, estimates, exports, jobs, payments, reference, reports,
-                        scrap, settings, static, users)
+from rinaaz.api import (audit, auth, backups, customers, dashboard, estimates, exports, expenses, jobs, payments, reference,
+                        reports, scrap, settings, static, suppliers, users, workers)
 from rinaaz.config import ConfigError, sqlite_path
 from rinaaz.db import init_db, make_engine, make_session_factory
 from rinaaz.throttle import LoginThrottle
@@ -48,7 +48,7 @@ def create_app(database_url: str, secret_key: str, session_hours: int = 12, cloc
 
     api = APIRouter(prefix="/api")
     for module in (auth, reference, customers, jobs, payments, estimates, reports, scrap, dashboard, settings, users,
-                   exports, audit, backups):
+                   exports, audit, backups, suppliers, expenses, workers):
         api.include_router(module.router)
     app.include_router(api)
     static.install(app, options.get("frontend_dist"))

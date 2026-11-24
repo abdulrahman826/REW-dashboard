@@ -23,8 +23,8 @@ def cust(session):
 
 
 def test_schema_version_written(session):
-    assert SCHEMA_VERSION == 5
-    assert session.get(Meta, "schema_version").value == "5"
+    assert SCHEMA_VERSION == 6
+    assert session.get(Meta, "schema_version").value == "6"
 
 
 def test_init_db_is_idempotent(engine):
@@ -35,13 +35,13 @@ def test_init_db_is_idempotent(engine):
         assert s.query(PaymentMode).count() == 8
 
 
-@pytest.mark.parametrize("stored", ["1", "6", "x"])
+@pytest.mark.parametrize("stored", ["1", "7", "x"])
 def test_version_mismatch_refuses(engine, stored):
     with engine.begin() as c:
         c.execute(text("UPDATE meta SET value=:v WHERE key='schema_version'"), {"v": stored})
     with pytest.raises(SchemaMismatch) as e:
         init_db(engine)
-    assert e.value.found == stored and e.value.expected == "5"
+    assert e.value.found == stored and e.value.expected == "6"
     assert "backup" in str(e.value) and "maintainer" in str(e.value)
 
 

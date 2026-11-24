@@ -294,3 +294,257 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(32))
     before: Mapped[dict | None] = mapped_column(JSON)
     after: Mapped[dict | None] = mapped_column(JSON)
+
+
+# ---------------------------------------------------------------- phase 4: suppliers, expenses, workers, drawings
+class Voidable:
+    """Soft void (owner only, with a reason): the row stays, derived figures ignore it."""
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    void_reason: Mapped[str | None] = mapped_column(Text)
+    voided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+
+
+class Supplier(Base):
+    __tablename__ = "suppliers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    name_key: Mapped[str] = mapped_column(String(120), unique=True)      # lower-case, single-spaced
+    phone: Mapped[str | None] = mapped_column(String(32))
+    place: Mapped[str | None] = mapped_column(String(80))
+    notes: Mapped[str | None] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(default=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Purchase(Voidable, Base):
+    """A supplier's bill (header only until the inventory phase adds lines and stock)."""
+    __tablename__ = "purchases"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"), index=True)
+    invoice_no: Mapped[str] = mapped_column(String(60))
+    purchase_date: Mapped[date] = mapped_column(Date)
+    received_on: Mapped[date | None] = mapped_column(Date)
+    due_date: Mapped[date | None] = mapped_column(Date)
+    additional_charges_paise: Mapped[int] = mapped_column(Integer, default=0)
+    charges_note: Mapped[str | None] = mapped_column(Text)
+    bill_total_paise: Mapped[int] = mapped_column(Integer)
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("additional_charges_paise >= 0", name="ck_purchase_charges"),
+                      CheckConstraint("bill_total_paise > 0", name="ck_purchase_total"))
+
+
+class SupplierPayment(Voidable, Base):
+    __tablename__ = "supplier_payments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    purchase_id: Mapped[int] = mapped_column(ForeignKey("purchases.id"), index=True)
+    paid_on: Mapped[date] = mapped_column(Date)
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    mode_id: Mapped[int | None] = mapped_column(ForeignKey("payment_modes.id"))
+    reference: Mapped[str | None] = mapped_column(String(80))
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("amount_paise > 0", name="ck_supplier_payment_positive"),)
+
+
+class SupplierAdvance(Voidable, Base):
+    """Money paid to a supplier before or without a bill: an asset, never an expense, no stock."""
+    __tablename__ = "supplier_advances"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"), index=True)
+    paid_on: Mapped[date] = mapped_column(Date)
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    mode_id: Mapped[int | None] = mapped_column(ForeignKey("payment_modes.id"))
+    reference: Mapped[str | None] = mapped_column(String(80))
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("amount_paise > 0", name="ck_supplier_advance_positive"),)
+
+
+class SupplierAdvanceAllocation(Voidable, Base):
+    """Applies part of an advance to a bill. No cash moves."""
+    __tablename__ = "supplier_advance_allocations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    advance_id: Mapped[int] = mapped_column(ForeignKey("supplier_advances.id"), index=True)
+    purchase_id: Mapped[int] = mapped_column(ForeignKey("purchases.id"), index=True)
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    allocated_on: Mapped[date] = mapped_column(Date)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("amount_paise > 0", name="ck_allocation_positive"),)
+
+
+class ExpenseCategory(Base):
+    __tablename__ = "expense_categories"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(60), unique=True)
+    kind: Mapped[str] = mapped_column(String(8))            # 'ordinary' | 'payroll' (reserved headings, never selectable)
+    active: Mapped[bool] = mapped_column(default=True)
+    sort: Mapped[int] = mapped_column(Integer)
+    is_system: Mapped[bool] = mapped_column(default=False)
+    __table_args__ = (CheckConstraint("kind in ('ordinary','payroll')", name="ck_category_kind"),)
+
+
+class Expense(Voidable, Base):
+    """An ordinary expense. No worker column and no payroll category (triggers): salary comes from the salary ledger."""
+    __tablename__ = "expenses"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    expense_date: Mapped[date] = mapped_column(Date, index=True)
+    category_id: Mapped[int] = mapped_column(ForeignKey("expense_categories.id"), index=True)
+    description: Mapped[str] = mapped_column(String(200))
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    vendor: Mapped[str | None] = mapped_column(String(120))
+    supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id"))
+    due_date: Mapped[date | None] = mapped_column(Date)
+    job_id: Mapped[int | None] = mapped_column(ForeignKey("jobs.id"), index=True)   # set = a direct job cost
+    recurring_id: Mapped[int | None] = mapped_column(Integer)                        # filled by the recurring phase
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (CheckConstraint("amount_paise > 0", name="ck_expense_positive"),)
+
+
+class ExpenseRevision(Base):
+    """Append-only edit history of an expense (revision 0 is the original entry)."""
+    __tablename__ = "expense_revisions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    expense_id: Mapped[int] = mapped_column(ForeignKey("expenses.id"), index=True)
+    revision_no: Mapped[int] = mapped_column(Integer)
+    before: Mapped[dict | None] = mapped_column(JSON)
+    after: Mapped[dict] = mapped_column(JSON)
+    edited_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    edited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    reason: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (UniqueConstraint("expense_id", "revision_no", name="uq_expense_revision"),)
+
+
+class ExpensePayment(Voidable, Base):
+    __tablename__ = "expense_payments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    expense_id: Mapped[int] = mapped_column(ForeignKey("expenses.id"), index=True)
+    paid_on: Mapped[date] = mapped_column(Date)
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    mode_id: Mapped[int | None] = mapped_column(ForeignKey("payment_modes.id"))
+    reference: Mapped[str | None] = mapped_column(String(80))
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("amount_paise > 0", name="ck_expense_payment_positive"),)
+
+
+class Worker(Base):
+    """An employee on the payroll (not a login)."""
+    __tablename__ = "workers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    phone: Mapped[str | None] = mapped_column(String(32))
+    joined_on: Mapped[date] = mapped_column(Date)
+    left_on: Mapped[date | None] = mapped_column(Date)
+    active: Mapped[bool] = mapped_column(default=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SalaryHistory(Base):
+    """Append-only: a raise adds a row; old rows are never edited."""
+    __tablename__ = "salary_history"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    worker_id: Mapped[int] = mapped_column(ForeignKey("workers.id"), index=True)
+    effective_from: Mapped[date] = mapped_column(Date)
+    monthly_paise: Mapped[int] = mapped_column(Integer)
+    set_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    set_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (UniqueConstraint("worker_id", "effective_from", name="uq_salary_history"),
+                      CheckConstraint("monthly_paise >= 0", name="ck_salary_history_amount"))
+
+
+class SalaryPeriod(Base):
+    __tablename__ = "salary_periods"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    worker_id: Mapped[int] = mapped_column(ForeignKey("workers.id"), index=True)
+    period: Mapped[str] = mapped_column(String(7))          # 'YYYY-MM'
+    base_paise: Mapped[int] = mapped_column(Integer)        # the salary when this period was generated, frozen
+    status: Mapped[str] = mapped_column(String(8), default="open")
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    __table_args__ = (UniqueConstraint("worker_id", "period", name="uq_salary_period"),
+                      CheckConstraint("base_paise >= 0", name="ck_salary_period_base"),
+                      CheckConstraint("status in ('open','closed')", name="ck_salary_period_status"))
+
+
+class SalaryAdjustment(Voidable, Base):
+    """Bonuses and incentives are adjustments of a period, never ordinary expenses."""
+    __tablename__ = "salary_adjustments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    period_id: Mapped[int] = mapped_column(ForeignKey("salary_periods.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("kind in ('bonus','incentive','deduction')", name="ck_salary_adjustment_kind"),
+                      CheckConstraint("amount_paise > 0", name="ck_salary_adjustment_positive"))
+
+
+class WorkerAdvance(Voidable, Base):
+    """Cash given to a worker ahead of salary: a receivable until recovered, never an expense."""
+    __tablename__ = "worker_advances"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    worker_id: Mapped[int] = mapped_column(ForeignKey("workers.id"), index=True)
+    given_on: Mapped[date] = mapped_column(Date)
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    mode_id: Mapped[int | None] = mapped_column(ForeignKey("payment_modes.id"))
+    reference: Mapped[str | None] = mapped_column(String(80))
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("amount_paise > 0", name="ck_worker_advance_positive"),)
+
+
+class AdvanceRecovery(Voidable, Base):
+    """Worker-level, so an advance that is not fully recovered carries forward to the next period by itself."""
+    __tablename__ = "advance_recoveries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    worker_id: Mapped[int] = mapped_column(ForeignKey("workers.id"), index=True)
+    period_id: Mapped[int] = mapped_column(ForeignKey("salary_periods.id"), index=True)
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("amount_paise > 0", name="ck_recovery_positive"),)
+
+
+class SalaryPayment(Voidable, Base):
+    """Settles a period's liability: cash out, never an expense."""
+    __tablename__ = "salary_payments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    period_id: Mapped[int] = mapped_column(ForeignKey("salary_periods.id"), index=True)
+    paid_on: Mapped[date] = mapped_column(Date)
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    mode_id: Mapped[int | None] = mapped_column(ForeignKey("payment_modes.id"))
+    reference: Mapped[str | None] = mapped_column(String(80))
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("amount_paise > 0", name="ck_salary_payment_positive"),)
+
+
+class OwnerDrawing(Voidable, Base):
+    """What the owner takes out. Never an expense; shown below operating profit."""
+    __tablename__ = "owner_drawings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    drawn_on: Mapped[date] = mapped_column(Date)
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    mode_id: Mapped[int | None] = mapped_column(ForeignKey("payment_modes.id"))
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("amount_paise > 0", name="ck_drawing_positive"),)

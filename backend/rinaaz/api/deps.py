@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from rinaaz import permissions
 from rinaaz import services as svc
 from rinaaz.models import User
 
@@ -42,8 +43,33 @@ def owner_only(user: Annotated[User, Depends(current_user)]) -> User:
     return user
 
 
+def needs(capability: str):
+    """A dependency that admits only roles holding `capability` (spec C.13). 401 when not logged in, 403 otherwise."""
+    permissions.has("owner", capability)                     # unknown capability: fail at import time
+
+    def check(user: Annotated[User, Depends(current_user)]) -> User:
+        if not permissions.has(user.role, capability):
+            raise HTTPException(403, "not allowed")
+        return user
+    check.capability = capability
+    return check
+
+
+# Every route has exactly one of these tags (tests/test_permissions.py walks the route table): "session" = any logged-in
+# user, "owner" = owner by nature, or a named capability from rinaaz.permissions.
+current_user.capability = "session"
+owner_only.capability = "owner"
+
 Me = Annotated[User, Depends(current_user)]
 Owner = Annotated[User, Depends(owner_only)]
+ExpenseWriter = Annotated[User, Depends(needs("expenses.write"))]
+ExpenseVoider = Annotated[User, Depends(needs("expenses.void"))]
+ExpenseCategoryManager = Annotated[User, Depends(needs("expenses.manage_categories"))]
+ExpenseHistory = Annotated[User, Depends(needs("expenses.history"))]
+SupplierManager = Annotated[User, Depends(needs("suppliers.manage"))]
+WorkerManager = Annotated[User, Depends(needs("workers.manage"))]
+SalaryManager = Annotated[User, Depends(needs("salary.manage"))]
+DrawingManager = Annotated[User, Depends(needs("drawings.manage"))]
 
 
 def guarded(fn):

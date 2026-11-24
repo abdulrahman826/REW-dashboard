@@ -1,4 +1,6 @@
 """Authorization matrix, assistant leak scan, docs and session hardening (API level)."""
+import itertools
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -12,7 +14,11 @@ EST = dict(pieces=2, height_in=9, width_in=88, thickness_mm=3, density=8.2, sell
 # Responses to an assistant must never contain any of these keys (D-6/D-8/D-9). Assistants never send rates or
 # density, on orders or estimates (the owner's defaults apply); sending them is a 403.
 FORBIDDEN = {"profit", "margin", "sheet_cost", "sheet_cost_per_kg", "scrap_per_kg", "scrap_value", "material_cost",
-             "margin_incl_scrap", "rates_source", "excel_profit", "est_scrap_value", "margin_incl_est_scrap"}
+             "margin_incl_scrap", "rates_source", "excel_profit", "est_scrap_value", "margin_incl_est_scrap",
+             # phase 4 (spec C.13): finance, supplier, salary and drawing data never reaches a worker
+             "operating_profit", "unit_cost", "landed_cost", "valuation", "inventory_value", "salary", "base_paise",
+             "worker_advance", "supplier_advance", "drawing", "supplier", "bill_total", "purchase_rate",
+             "material_cost_paise", "cash_flow"}
 OWNER_ONLY_ROUTES = {("POST", "/api/payments/{payment_id}/void"), ("POST", "/api/customers/{customer_id}/merge"),
                      ("GET", "/api/reports/summary"), ("GET", "/api/reports/weekly"),
                      ("GET", "/api/reports/monthly"), ("POST", "/api/jobs/{job_id}/delete"),
@@ -30,7 +36,76 @@ OWNER_ONLY_ROUTES = {("POST", "/api/payments/{payment_id}/void"), ("POST", "/api
                      ("POST", "/api/jobs/{job_id}/cancel"), ("POST", "/api/jobs/{job_id}/mark-completed"),
                      ("GET", "/api/customers/{customer_id}/credit-moves"), ("POST", "/api/customers/{customer_id}/refunds"),
                      ("POST", "/api/customers/{customer_id}/forfeitures"), ("POST", "/api/refunds/{refund_id}/void"),
-                     ("POST", "/api/forfeitures/{forfeiture_id}/void")}
+                     ("POST", "/api/forfeitures/{forfeiture_id}/void")} | {
+    # phase 4: suppliers, bills and advances; categories and voids; the salary ledger; owner drawings
+    (m, f"/api{p}") for m, p in [
+        ("GET", "/suppliers"), ("POST", "/suppliers"), ("GET", "/suppliers/{supplier_id}"),
+        ("PATCH", "/suppliers/{supplier_id}"), ("GET", "/purchases"), ("POST", "/purchases"),
+        ("POST", "/purchases/{purchase_id}/void"), ("POST", "/purchases/{purchase_id}/payments"),
+        ("POST", "/supplier-payments/{payment_id}/void"), ("POST", "/suppliers/{supplier_id}/advances"),
+        ("POST", "/supplier-advances/{advance_id}/void"), ("POST", "/supplier-advances/{advance_id}/allocations"),
+        ("POST", "/advance-allocations/{allocation_id}/void"), ("POST", "/expense-categories"),
+        ("PATCH", "/expense-categories/{category_id}"), ("GET", "/expenses/payroll-lookalikes"),
+        ("POST", "/expenses/{expense_id}/void"), ("POST", "/expense-payments/{payment_id}/void"),
+        ("GET", "/workers"), ("POST", "/workers"), ("GET", "/workers/{worker_id}"), ("PATCH", "/workers/{worker_id}"),
+        ("POST", "/workers/{worker_id}/salary"), ("POST", "/workers/{worker_id}/advances"),
+        ("POST", "/worker-advances/{advance_id}/void"), ("POST", "/salary-periods/generate"), ("GET", "/salary-periods"),
+        ("GET", "/salary-periods/{period_id}"), ("POST", "/salary-periods/{period_id}/close"),
+        ("POST", "/salary-periods/{period_id}/adjustments"), ("POST", "/salary-adjustments/{adjustment_id}/void"),
+        ("POST", "/salary-periods/{period_id}/recoveries"), ("POST", "/advance-recoveries/{recovery_id}/void"),
+        ("POST", "/salary-periods/{period_id}/payments"), ("POST", "/salary-payments/{payment_id}/void"),
+        ("GET", "/drawings"), ("POST", "/drawings"), ("POST", "/drawings/{drawing_id}/void")]}
+H = lambda key: {"Idempotency-Key": key}                                                       # noqa: E731
+# placeholders whose meaning differs per route: template -> {placeholder: ids key}
+ALIAS = {
+    "/api/purchases/{purchase_id}/void": {"purchase_id": "void_purchase_id"},
+    "/api/supplier-payments/{payment_id}/void": {"payment_id": "supplier_payment_id"},
+    "/api/supplier-advances/{advance_id}/void": {"advance_id": "void_advance_id"},
+    "/api/expenses/{expense_id}/void": {"expense_id": "void_expense_id"},
+    "/api/expense-payments/{payment_id}/void": {"payment_id": "expense_payment_id"},
+    "/api/worker-advances/{advance_id}/void": {"advance_id": "worker_advance_id"},
+    "/api/salary-periods/{period_id}/close": {"period_id": "closable_period_id"},
+    "/api/salary-payments/{payment_id}/void": {"payment_id": "salary_payment_id"},
+}
+LEDGER_PLAIN = ("supplier_id", "purchase_id", "advance_id", "allocation_id", "expense_id", "category_id", "worker_id",
+                "period_id", "adjustment_id", "recovery_id", "drawing_id")
+
+
+def _ledger_ids(owner):
+    """Phase 4 fixtures made by the owner: a supplier with bills, a payment, advances and an allocation; expenses and a
+    category; workers with a generated period, an adjustment, an advance, a recovery and a payment; a drawing."""
+    n = itertools.count(1)
+    post = lambda path, body: owner.post(path, json=body, headers=H(f"fx-led-{next(n)}")).json()       # noqa: E731
+    sup = owner.post("/api/suppliers", json={"name": "Test Supplier A"}).json()
+    bill = lambda inv: post("/api/purchases", {"supplier_id": sup["id"], "invoice_no": inv, "purchase_date": "2026-10-21",
+                                               "bill_total_rupees": 10000})                           # noqa: E731
+    main, doomed = bill("FX-1"), bill("FX-2")
+    spay = post(f"/api/purchases/{main['id']}/payments", {"amount_rupees": 100})
+    adv = post(f"/api/suppliers/{sup['id']}/advances", {"amount_rupees": 5000})
+    adv_void = post(f"/api/suppliers/{sup['id']}/advances", {"amount_rupees": 100})
+    alloc = owner.post(f"/api/supplier-advances/{adv['id']}/allocations", json={"purchase_id": main["id"], "amount_rupees": 200}).json()
+    elec = next(c for c in owner.get("/api/expense-categories").json()["items"] if c["name"] == "Electricity")["id"]
+    entry = {"category_id": elec, "description": "Test fixture", "amount_rupees": 500, "expense_date": "2026-10-21"}
+    exp, exp_void = post("/api/expenses", entry), post("/api/expenses", entry)
+    epay = post(f"/api/expenses/{exp['id']}/payments", {"amount_rupees": 100})
+    cat = owner.post("/api/expense-categories", json={"name": "Test Fixture Category"}).json()
+    worker = owner.post("/api/workers", json={"name": "Test Worker A", "joined_on": "2026-01-01", "monthly_salary_rupees": 20000}).json()
+    zero = owner.post("/api/workers", json={"name": "Test Worker Z", "joined_on": "2026-01-01", "monthly_salary_rupees": 0}).json()
+    made = owner.post("/api/salary-periods/generate", json={"period": "2026-10"}).json()["created"]
+    period = next(x for x in made if x["worker_id"] == worker["id"])["id"]
+    closable = next(x for x in made if x["worker_id"] == zero["id"])["id"]
+    adj = owner.post(f"/api/salary-periods/{period}/adjustments", json={"kind": "bonus", "amount_rupees": 100, "reason": "fixture"}).json()
+    wadv = post(f"/api/workers/{worker['id']}/advances", {"amount_rupees": 5000})
+    wadv_void = post(f"/api/workers/{worker['id']}/advances", {"amount_rupees": 100})
+    rec = owner.post(f"/api/salary-periods/{period}/recoveries", json={"amount_rupees": 1000}).json()
+    salpay = post(f"/api/salary-periods/{period}/payments", {"amount_rupees": 500})
+    draw = post("/api/drawings", {"amount_rupees": 100})
+    return dict(supplier_id=sup["id"], purchase_id=main["id"], void_purchase_id=doomed["id"], supplier_payment_id=spay["id"],
+                advance_id=adv["id"], void_advance_id=adv_void["id"], allocation_id=alloc["id"], elec_id=elec,
+                expense_id=exp["id"], void_expense_id=exp_void["id"], expense_payment_id=epay["id"], category_id=cat["id"],
+                worker_id=worker["id"], period_id=period, closable_period_id=closable, adjustment_id=adj["id"],
+                worker_advance_id=wadv_void["id"], recovery_id=rec["id"], salary_payment_id=salpay["id"], drawing_id=draw["id"])
+
 SCRAP = {"sold_on": "2026-10-21", "weight_kg": 1.5, "amount_rupees": 90, "buyer": "Test Buyer"}
 PASSWORDS = {"owner": "ownerpass1", "assistant": "asstpass12"}
 
@@ -88,7 +163,7 @@ def ids(api_owner, api_app):
                             json={"amount_rupees": 10, "reason": "fixture"}).json()
     forfeit = api_owner.post(f"/api/customers/{job['customer_id']}/forfeitures", headers={"Idempotency-Key": "fx-forfeit"},
                              json={"amount_rupees": 10, "reason": "fixture"}).json()
-    return dict(pending_id=pending_id, cancel_id=cancel_id, legacy_id=legacy["id"], refund_id=refund["id"],
+    return dict(**_ledger_ids(api_owner), pending_id=pending_id, cancel_id=cancel_id, legacy_id=legacy["id"], refund_id=refund["id"],
                 forfeiture_id=forfeit["id"], backup_name=backup_name, scrap_id=scrap["id"], merge_id=merge["id"], job_id=job["id"], doomed_id=doomed["id"], customer_id=job["customer_id"], estimate_id=est["id"],
                 thickness_id=thickness["id"], mode_id=1, user_id=asst["id"], payment_id=payment["payments"][0]["id"])
 
@@ -165,6 +240,53 @@ def routes(ids, role="owner"):
         ("GET", "/api/scrap-sales", {"params": {"start": "2026-10-01", "end": "2026-11-01"}}),
         ("POST", "/api/scrap-sales/{scrap_id}/void", {"json": {"reason": "typo"}}),
         ("POST", "/api/jobs/{job_id}/delete", {"json": {"reason": "duplicate"}}),
+        ("GET", "/api/suppliers", {}),
+        ("POST", "/api/suppliers", {"json": {"name": "Test Supplier Route"}}),
+        ("GET", "/api/suppliers/{supplier_id}", {}),
+        ("PATCH", "/api/suppliers/{supplier_id}", {"json": {"phone": "111"}}),
+        ("GET", "/api/purchases", {}),
+        ("POST", "/api/purchases", {"json": {"supplier_id": ids["supplier_id"], "invoice_no": "ROUTE-1", "bill_total_rupees": 500,
+                                             "purchase_date": "2026-10-21"}, "headers": H("route-bill")}),
+        ("POST", "/api/purchases/{purchase_id}/payments", {"json": {"amount_rupees": 50}, "headers": H("route-spay")}),
+        ("POST", "/api/supplier-payments/{payment_id}/void", {"json": {"reason": "typo"}}),
+        ("POST", "/api/purchases/{purchase_id}/void", {"json": {"reason": "typo"}}),
+        ("POST", "/api/suppliers/{supplier_id}/advances", {"json": {"amount_rupees": 100}, "headers": H("route-sadv")}),
+        ("POST", "/api/supplier-advances/{advance_id}/allocations",
+         {"json": {"purchase_id": ids["purchase_id"], "amount_rupees": 10}}),
+        ("POST", "/api/advance-allocations/{allocation_id}/void", {"json": {"reason": "typo"}}),
+        ("POST", "/api/supplier-advances/{advance_id}/void", {"json": {"reason": "typo"}}),
+        ("GET", "/api/expense-categories", {}),
+        ("POST", "/api/expense-categories", {"json": {"name": "Test Route Category"}}),
+        ("PATCH", "/api/expense-categories/{category_id}", {"json": {"name": "Test Route Renamed"}}),
+        ("GET", "/api/expenses", {}),
+        ("POST", "/api/expenses", {"json": {"category_id": ids["elec_id"], "description": "Test route entry",
+                                            "amount_rupees": 20}, "headers": H("route-exp")}),
+        ("GET", "/api/expenses/payroll-lookalikes", {}),
+        ("GET", "/api/expenses/{expense_id}", {}),
+        ("PATCH", "/api/expenses/{expense_id}", {"json": {"description": "Test route edit"}}),
+        ("POST", "/api/expenses/{expense_id}/payments", {"json": {"amount_rupees": 10}, "headers": H("route-epay")}),
+        ("POST", "/api/expense-payments/{payment_id}/void", {"json": {"reason": "typo"}}),
+        ("POST", "/api/expenses/{expense_id}/void", {"json": {"reason": "typo"}}),
+        ("GET", "/api/workers", {}),
+        ("POST", "/api/workers", {"json": {"name": "Test Worker Route", "joined_on": "2026-01-01", "monthly_salary_rupees": 1000}}),
+        ("GET", "/api/workers/{worker_id}", {}),
+        ("PATCH", "/api/workers/{worker_id}", {"json": {"phone": "222"}}),
+        ("POST", "/api/workers/{worker_id}/salary", {"json": {"effective_from": "2026-12-01", "monthly_salary_rupees": 21000}}),
+        ("POST", "/api/workers/{worker_id}/advances", {"json": {"amount_rupees": 100}, "headers": H("route-wadv")}),
+        ("POST", "/api/worker-advances/{advance_id}/void", {"json": {"reason": "typo"}}),
+        ("POST", "/api/salary-periods/generate", {"json": {"period": "2026-09"}}),
+        ("GET", "/api/salary-periods", {"params": {"period": "2026-10"}}),
+        ("GET", "/api/salary-periods/{period_id}", {}),
+        ("POST", "/api/salary-periods/{period_id}/adjustments", {"json": {"kind": "bonus", "amount_rupees": 50, "reason": "route"}}),
+        ("POST", "/api/salary-adjustments/{adjustment_id}/void", {"json": {"reason": "typo"}}),
+        ("POST", "/api/salary-periods/{period_id}/recoveries", {"json": {"amount_rupees": 10}}),
+        ("POST", "/api/advance-recoveries/{recovery_id}/void", {"json": {"reason": "typo"}}),
+        ("POST", "/api/salary-periods/{period_id}/payments", {"json": {"amount_rupees": 10}, "headers": H("route-spay2")}),
+        ("POST", "/api/salary-payments/{payment_id}/void", {"json": {"reason": "typo"}}),
+        ("POST", "/api/salary-periods/{period_id}/close", {}),
+        ("GET", "/api/drawings", {}),
+        ("POST", "/api/drawings", {"json": {"amount_rupees": 100}, "headers": H("route-draw")}),
+        ("POST", "/api/drawings/{drawing_id}/void", {"json": {"reason": "typo"}}),
         ("POST", "/api/logout", {}),
     ]
     out = []
@@ -173,10 +295,12 @@ def routes(ids, role="owner"):
                  "mark-completed": "legacy_id"}.get(template.rsplit("/", 1)[-1], "job_id")
         job_id = ids[which]
         cid = ids["merge_id"] if template.endswith("/merge") else c      # the merge route merges M into the main customer
-        out.append((method, template, template.format(
-            job_id=job_id, estimate_id=e, thickness_id=ids["thickness_id"], mode_id=ids["mode_id"], user_id=ids["user_id"],
-            payment_id=ids["payment_id"], customer_id=cid, scrap_id=ids["scrap_id"], backup_name=ids["backup_name"],
-            refund_id=ids["refund_id"], forfeiture_id=ids["forfeiture_id"]), kw))
+        plain = {k: ids[k] for k in LEDGER_PLAIN}
+        alias = {k: ids[v] for k, v in ALIAS.get(template, {}).items()}
+        out.append((method, template, template.format(**{
+            **dict(job_id=job_id, estimate_id=e, thickness_id=ids["thickness_id"], mode_id=ids["mode_id"], user_id=ids["user_id"],
+                   payment_id=ids["payment_id"], customer_id=cid, scrap_id=ids["scrap_id"], backup_name=ids["backup_name"],
+                   refund_id=ids["refund_id"], forfeiture_id=ids["forfeiture_id"]), **plain, **alias}), kw))
     return out
 
 
@@ -213,7 +337,7 @@ def test_assistant_matrix(api_asst, api_owner, ids):
             if leaked_keys(r.json()):
                 bad.append((method, path, "leaks", leaked_keys(r.json())))
     assert bad == []
-    assert ok == 28      # +1: GET /dashboard; +4: confirm, events, start, complete (lifecycle routes a worker may call)
+    assert ok == 34      # +1: GET /dashboard; +4: confirm, events, start, complete; +6: expense categories, list, add, get, edit, pay
     assert api_owner.get(f"/api/jobs/{ids['doomed_id']}").status_code == 200  # forbidden delete did nothing
 
 
