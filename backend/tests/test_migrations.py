@@ -183,6 +183,18 @@ def test_staged_upgrade_replaces_the_live_file_only_at_the_end(live):
     eng.dispose()
 
 
+def test_staged_upgrade_of_a_database_that_already_has_a_migration_history(tmp_path):
+    """Regression: the history row each step records is allowed growth (an install already at schema 9 failed to upgrade)."""
+    path = load_v3(tmp_path / "old.db")
+    con = sqlite3.connect(path)
+    migrations.run_steps(con, target=9)
+    con.close()
+    assert version(path) == "9"
+    info = backup.create_backup(path, tmp_path / "b")
+    res = backup.staged_replace(tmp_path / "b" / info.name, path, tmp_path / "b")
+    assert res.source_version == 9 and res.applied == CHAIN[6:] and version(path) == str(SCHEMA_VERSION)
+
+
 def test_a_current_version_backup_restores_with_no_migration(tmp_path):
     path = tmp_path / "now.db"
     fresh_db(path)

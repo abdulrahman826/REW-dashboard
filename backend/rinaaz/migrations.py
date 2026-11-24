@@ -83,6 +83,7 @@ def allowed_growth(version: int | None) -> dict[str, int]:
     """{table: rows the pending steps may legitimately add} - everything else must keep its exact row count."""
     out: dict[str, int] = {}
     for step in pending(version):
+        out["schema_migrations"] = out.get("schema_migrations", 0) + 1   # run_steps records each step it applies
         for table, n in step.adds_rows.items():
             out[table] = out.get(table, 0) + n
     return out
