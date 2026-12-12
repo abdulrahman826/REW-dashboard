@@ -14,6 +14,7 @@ FORBIDDEN = {"profit", "margin", "sheet_cost", "sheet_cost_per_kg", "scrap_per_k
              "material_cost", "margin_incl_est_scrap", "margin_incl_scrap", "excel_profit", "rates_source", "density"}
 WEIGHTS = {"total_weight_kg", "usable_weight_kg", "loss_weight_kg", "sell_value"}
 OWNER_RESULTS = {"material_cost", "margin", "est_scrap_value", "margin_incl_est_scrap"}
+SHEETS = {"pieces", "weight_per_sheet_kg"}   # live calculation only: not stored on a saved estimate
 JOB = dict(width_in=9, height_in=88, thickness_mm=3, pieces=2, weight_kg=17, price_per_kg=200,
            customer_name="Test Customer A", order_date="2026-10-21")
 
@@ -44,7 +45,8 @@ def test_owner_calc_and_saved_estimate_match_golden_vector(api_owner):
     got = api_owner.get(f"/api/estimates/{saved['id']}").json()
     expected = {("est_scrap_value" if k == "scrap_value" else "margin_incl_est_scrap" if k == "margin_incl_scrap" else k): v
                 for k, v in V["expected"].items()}
-    assert set(calc_out) == WEIGHTS | OWNER_RESULTS
+    assert set(calc_out) == WEIGHTS | OWNER_RESULTS | SHEETS
+    assert not SHEETS & saved["results"].keys()
     for k, v in expected.items():
         close(calc_out[k], v)
         close(saved["results"][k], v)
@@ -53,6 +55,22 @@ def test_owner_calc_and_saved_estimate_match_golden_vector(api_owner):
     assert got.keys() == {"id", "customer_id", "customer", "created_at", "inputs", "results", "note", "converted_order_no"}
     assert (got["customer"], got["note"], got["converted_order_no"]) == ("Test Customer A", "gate", None)
     assert {"sheet_cost_per_kg", "scrap_per_kg", "density"} <= got["inputs"].keys()
+
+
+# ---------------- weight per sheet ----------------
+@pytest.mark.parametrize("pieces, height, width, thickness, per_sheet", [
+    (2, 48, 24, 2, 12.188878848),          # the owner's example: 24.378 kg in all
+    (1, 48, 24, 2, 12.188878848),
+    (7, 9, 88, 3, 12.569781312),
+])
+def test_calc_gives_one_sheet_and_the_total_that_matches_it(api_owner, api_asst, pieces, height, width, thickness, per_sheet):
+    set_defaults(api_owner, density=8.2)
+    body = {**PLAIN, "pieces": pieces, "height_in": height, "width_in": width, "thickness_mm": thickness}
+    for client in (api_owner, api_asst):
+        out = client.post("/api/calc/estimate", json=body).json()
+        assert out["pieces"] == pieces
+        close(out["weight_per_sheet_kg"], per_sheet)
+        close(out["total_weight_kg"], per_sheet * pieces)
 
 
 # ---------------- defaults ----------------
@@ -69,7 +87,7 @@ def test_owner_omitted_rates_and_density_use_defaults(api_owner):
 def test_assistant_uses_defaults_and_sees_only_weights_and_sell_value(api_owner, api_asst):
     set_defaults(api_owner, density=8.2)
     out = api_asst.post("/api/calc/estimate", json=PLAIN).json()
-    assert set(out) == WEIGHTS
+    assert set(out) == WEIGHTS | SHEETS
     for k in WEIGHTS:
         close(out[k], V["expected"][k])
     made = api_asst.post("/api/estimates", json=PLAIN).json()

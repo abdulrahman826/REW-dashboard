@@ -488,6 +488,8 @@ export interface EstimateCreate extends EstimateRequest {
   note?: string | null;
 }
 export interface EstimateResult {
+  pieces: number;
+  weight_per_sheet_kg: number;
   total_weight_kg: number;
   usable_weight_kg: number;
   loss_weight_kg: number;

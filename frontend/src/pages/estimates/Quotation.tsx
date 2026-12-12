@@ -6,15 +6,15 @@ import { useReference } from '../../api/hooks/reference';
 import { ErrorState } from '../../components/ErrorState';
 import { PrintButton } from '../../components/PrintButton';
 import { Spinner } from '../../components/Spinner';
-import { formatKg, formatRupees, formatRupeesWhole } from '../../lib/format';
+import { formatKg, formatRupeesWhole } from '../../lib/format';
 import NotFound from '../NotFound';
 import { estimateDate, plain, sizeText } from './estimateFormat';
 
 /**
  * The printable quotation (D-10), outside the app layout. It reads only what a customer may see: the size,
- * thickness, pieces, the estimated (usable) weight, the sell price per kg and the sell value rounded to whole
- * rupees. Cost, margin, scrap, density, rates, the loss share and the internal note are never rendered, even
- * though the owner's copy of the estimate contains them.
+ * thickness, pieces, the estimated (usable) weight and the sell value rounded to whole rupees. The price per kg,
+ * cost, margin, scrap, density, rates, the loss share and the internal note are never rendered, even though the
+ * owner's copy of the estimate contains them.
  */
 export default function Quotation() {
   useDocumentTitle('Quotation');
@@ -97,9 +97,6 @@ export default function Quotation() {
                 Estimated weight
               </th>
               <th scope="col" className="num">
-                Price per kg
-              </th>
-              <th scope="col" className="num">
                 Total
               </th>
             </tr>
@@ -110,7 +107,6 @@ export default function Quotation() {
               <td>{plain(e.inputs.thickness_mm)} mm</td>
               <td className="num">{plain(e.inputs.pieces)}</td>
               <td className="num">{formatKg(Number(e.results.usable_weight_kg))}</td>
-              <td className="num">{formatRupees(Number(e.inputs.sell_per_kg))}</td>
               <td className="num quote-total">{formatRupeesWhole(e.results.sell_value)}</td>
             </tr>
           </tbody>

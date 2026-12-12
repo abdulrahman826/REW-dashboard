@@ -16,6 +16,8 @@ const base: EstimateRequest = {
   loss_share: '0.3',
 };
 const result = (over: object = {}) => ({
+  pieces: 2,
+  weight_per_sheet_kg: 12.569781312,
   total_weight_kg: 25.139562624,
   usable_weight_kg: 17.5976938368,
   loss_weight_kg: 7.5418687872,
@@ -74,13 +76,55 @@ function Harness({
       <button onClick={() => setPayload({ ...base, sell_per_kg: '210' })}>sell 210</button>
       <button onClick={() => setPayload({ ...base, sell_per_kg: '220' })}>sell 220</button>
       <button onClick={() => setPayload({ ...base, sell_per_kg: '230' })}>sell 230</button>
+      <button onClick={() => setPayload({ ...base, pieces: 5 })}>5 sheets</button>
       <EstimatePanel payload={payload} isOwner={owner} blockedMessage={blocked} />
     </>
   );
 }
 const settle = (ms = 400) => act(() => new Promise((r) => setTimeout(r, ms)));
 
+const labels = () => screen.getAllByRole('term').map((t) => t.textContent);
+const figure = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling;
+
 describe('EstimatePanel', () => {
+  it('shows the number of sheets and one sheet next to the total weight', async () => {
+    const requests = controlledFetch();
+    renderApp(<Harness />);
+    await settle();
+    requests[0]!.reply(result());
+    await screen.findByText('₹3,519.54');
+    expect(labels()).toEqual([
+      'Number of sheets',
+      'Weight per sheet',
+      'Total weight',
+      'Final weight',
+      'Waste weight',
+      'Sell value',
+    ]);
+    expect(figure('Number of sheets')).toHaveTextContent('2');
+    expect(figure('Weight per sheet')).toHaveTextContent('12.570 kg');
+    expect(figure('Weight per sheet')).toHaveAttribute('title', '12.569781312 kg');
+    expect(figure('Total weight')).toHaveTextContent('25.140 kg');
+  });
+
+  it('keeps sheets and weights from the same answer while newer input is calculated', async () => {
+    const user = userEvent.setup();
+    const requests = controlledFetch();
+    renderApp(<Harness />);
+    await settle();
+    requests[0]!.reply(result());
+    await screen.findByText('₹3,519.54');
+    await user.click(screen.getByText('5 sheets'));
+    await settle();
+    expect(figure('Number of sheets')).toHaveTextContent('2');
+    expect(figure('Weight per sheet')).toHaveTextContent('12.570 kg');
+    requests[1]!.reply(result({ pieces: 5, total_weight_kg: 62.84890656, sell_value: 8798.85 }));
+    await screen.findByText('₹8,798.85');
+    expect(figure('Number of sheets')).toHaveTextContent('5');
+    expect(figure('Weight per sheet')).toHaveTextContent('12.570 kg');
+    expect(figure('Total weight')).toHaveTextContent('62.849 kg');
+  });
+
   it('waits for the keystrokes to stop and sends one request for the final input', async () => {
     const user = userEvent.setup();
     const requests = controlledFetch();

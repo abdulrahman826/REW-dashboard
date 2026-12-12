@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { estimate, estimateAsAssistant, reference } from '../../test/fixtures';
@@ -12,6 +12,8 @@ type UserEvt = ReturnType<typeof userEvent.setup>;
 
 const prefill = { sheet_cost_per_kg: 70, scrap_per_kg: 33, source: 'last_order', from_order_no: 7 };
 const calcAssistant = {
+  pieces: 2,
+  weight_per_sheet_kg: 12.569781312,
   total_weight_kg: 25.139562624,
   usable_weight_kg: 17.5976938368,
   loss_weight_kg: 7.5418687872,
@@ -112,13 +114,16 @@ describe('estimator: roles', () => {
     expect(within(panel).queryByText(/cost|margin|scrap/i)).not.toBeInTheDocument();
   });
 
-  it('owner: prefilled rates with the confirm label, density, and the full request shape', async () => {
+  it('owner: the cost rates are hidden but still prefilled and sent unchanged', async () => {
     const user = userEvent.setup();
     const { calls } = stubApi(owner({ 'POST /estimates': { status: 201, body: estimate({ id: 9 }) } }));
     page();
     await ready();
-    const block = screen.getByRole('region', { name: /cost rates/i });
-    expect(within(block).getByText('prefilled from order #7 - confirm')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /cost rates/i })).not.toBeInTheDocument();
+    for (const hidden of [screen.getByText('Cost rates'), field(/^Sheet cost per kg/)])
+      expect(hidden).not.toBeVisible();
+    expect(field(/^Scrap price per kg/)).not.toBeVisible();
+    expect(field(/^Density/)).not.toBeVisible();
     expect(field(/^Sheet cost per kg/)).toHaveValue('70');
     expect(field(/^Scrap price per kg/)).toHaveValue('33');
     expect(field(/^Density/)).toHaveValue('8.2');
@@ -145,28 +150,68 @@ describe('estimator: roles', () => {
     });
   });
 
-  it('owner label when the rates come from Settings', async () => {
-    stubApi(
-      owner({ 'GET /jobs/prefill': { body: { ...prefill, source: 'settings', from_order_no: null } } }),
-    );
-    page();
-    await ready();
-    expect(screen.getByText('from Settings defaults - confirm')).toBeInTheDocument();
-  });
-
-  it('owner may clear both rates: the Settings defaults apply and neither is sent', async () => {
+  it('owner with no saved rates anywhere: told to use Settings, and no rates are sent', async () => {
     const user = userEvent.setup();
-    const { calls } = stubApi(owner());
+    const none = { sheet_cost_per_kg: null, scrap_per_kg: null, source: null, from_order_no: null };
+    const { calls } = stubApi(owner({ 'GET /jobs/prefill': { body: none } }));
     page();
     await ready();
-    await user.clear(field(/^Sheet cost per kg/));
-    await user.clear(field(/^Scrap price per kg/));
+    expect(screen.getByRole('alert')).toHaveTextContent(/default rates in Settings/);
     await fill(user);
     await waitFor(() => expect(calls.some((c) => c.key === 'POST /calc/estimate')).toBe(true));
     const sent = bodies(calls, 'POST /calc/estimate').at(-1)!;
     expect(sent).not.toHaveProperty('sheet_cost_per_kg');
     expect(sent).not.toHaveProperty('scrap_per_kg');
     expect(sent.density).toBe('8.2');
+  });
+
+  it('owner: if the previous rates cannot be loaded, offers a retry instead of using other rates', async () => {
+    stubApi(owner({ 'GET /jobs/prefill': { status: 500, body: { detail: 'internal error' } } }));
+    page();
+    expect(await screen.findByText('Could not load the previous rates')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /try again|retry/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save estimate' })).not.toBeInTheDocument();
+  });
+});
+
+describe('estimator: private selling price', () => {
+  it('is a masked box whose label is only for screen readers, and keeps the number', async () => {
+    const user = userEvent.setup();
+    const { calls } = stubApi(owner());
+    page();
+    await ready();
+    const price = field(/^Sell price per kg/);
+    expect(price).toHaveClass('masked');
+    expect(price.closest('.price-field')).not.toBeNull();
+    expect(price).toHaveAttribute('type', 'text');
+    expect(price).toHaveAttribute('autocomplete', 'off');
+    expect(price).not.toHaveAttribute('placeholder');
+    expect(price).not.toHaveAttribute('title');
+    await fill(user);
+    expect(price).toHaveValue('200');
+    await waitFor(() => expect(bodies(calls, 'POST /calc/estimate').at(-1)?.sell_per_kg).toBe('200'));
+  });
+
+  it('cannot be copied, cut or dragged out of the box', async () => {
+    stubApi(owner());
+    page();
+    await ready();
+    const price = field(/^Sell price per kg/);
+    // fireEvent returns false when the handler called preventDefault
+    expect(fireEvent.copy(price)).toBe(false);
+    expect(fireEvent.cut(price)).toBe(false);
+    expect(fireEvent.dragStart(price)).toBe(false);
+  });
+
+  it('error messages do not name it', async () => {
+    const user = userEvent.setup();
+    stubApi(assistant());
+    page();
+    await ready();
+    await user.click(screen.getByRole('button', { name: 'Save estimate' }));
+    expect(await screen.findByText('Enter the price')).toBeInTheDocument();
+    await user.type(field(/^Sell price per kg/), '0');
+    expect(await screen.findByText('Price must be more than 0')).toBeInTheDocument();
   });
 });
 

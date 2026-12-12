@@ -42,12 +42,13 @@ describe('Quotation', () => {
     const headers = within(doc)
       .getAllByRole('columnheader')
       .map((h) => h.textContent);
-    expect(headers).toEqual(['Size', 'Thickness', 'Pieces', 'Estimated weight', 'Price per kg', 'Total']);
+    expect(headers).toEqual(['Size', 'Thickness', 'Pieces', 'Estimated weight', 'Total']);
     const row = within(doc).getAllByRole('row')[1]!;
     const cells = within(row)
       .getAllByRole('cell')
       .map((c) => c.textContent);
-    expect(cells).toEqual(['H 9 × W 88 in', '3 mm', '2', '17.598 kg', '₹200', '₹3,520']);
+    expect(cells).toEqual(['H 9 × W 88 in', '3 mm', '2', '17.598 kg', '₹3,520']);
+    expect(document.body.textContent).not.toMatch(/per kg|₹200/i);
     expect(within(doc).getByText(/rounded to whole rupees/i)).toBeInTheDocument();
     expect(within(doc).getByText('Prices valid for 7 days.')).toBeInTheDocument();
   });

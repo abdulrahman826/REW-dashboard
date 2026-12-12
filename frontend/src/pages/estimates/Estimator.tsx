@@ -62,28 +62,36 @@ export default function Estimator() {
       />
     );
   }
+  // the rate fields are hidden, so nobody could type rates by hand: without the usual ones, do not carry on
+  if (isOwner && prefill.isError && !prefill.data) {
+    return (
+      <ErrorState
+        error={prefill.error}
+        title="Could not load the previous rates"
+        onRetry={() => void prefill.refetch()}
+      />
+    );
+  }
   const notices: string[] = [];
   let initial = blankEstimate(isOwner ? reference.data.density : null);
   let rateLabel: string | null = null;
-  if (isOwner) {
-    if (prefill.data) {
-      const p = prefill.data;
-      initial = {
-        ...initial,
-        sheetCost: p.sheet_cost_per_kg != null ? String(p.sheet_cost_per_kg) : '',
-        scrap: p.scrap_per_kg != null ? String(p.scrap_per_kg) : '',
-      };
-      rateLabel =
-        p.source === 'last_order'
-          ? `prefilled from order #${p.from_order_no} - confirm`
-          : p.source === 'settings'
-            ? 'from Settings defaults - confirm'
-            : 'No previous order and no Settings default rates - enter both rates';
-    } else {
+  if (isOwner && prefill.data) {
+    const p = prefill.data;
+    initial = {
+      ...initial,
+      sheetCost: p.sheet_cost_per_kg != null ? String(p.sheet_cost_per_kg) : '',
+      scrap: p.scrap_per_kg != null ? String(p.scrap_per_kg) : '',
+    };
+    rateLabel =
+      p.source === 'last_order'
+        ? `prefilled from order #${p.from_order_no} - confirm`
+        : p.source === 'settings'
+          ? 'from Settings defaults - confirm'
+          : null;
+    if (p.source === null) {
       notices.push(
-        `Could not load the previous rates: ${errorMessage(prefill.error)}. Enter both rates by hand.`,
+        'No cost rates are saved yet. Set the default rates in Settings to calculate an estimate.',
       );
-      rateLabel = 'enter both rates';
     }
   }
   return (
@@ -285,17 +293,25 @@ function EstimatorForm({ reference, isOwner, initial, rateLabel, notices }: Prop
           </div>
 
           <div className="grid-2">
-            <FormField label="Sell price per kg (₹)" required error={errorOf('sell')}>
-              {(p) => (
-                <NumberField
-                  {...p}
-                  data-field="sell"
-                  value={values.sell}
-                  onChange={(v) => set('sell', v)}
-                  onBlur={blur('sell')}
-                />
-              )}
-            </FormField>
+            {/* private: the digits are masked on screen and the label is kept for screen readers only */}
+            <div className="price-field">
+              <FormField label="Sell price per kg (₹)" required error={errorOf('sell')}>
+                {(p) => (
+                  <NumberField
+                    {...p}
+                    data-field="sell"
+                    className="masked"
+                    spellCheck={false}
+                    value={values.sell}
+                    onChange={(v) => set('sell', v)}
+                    onBlur={blur('sell')}
+                    onCopy={(e) => e.preventDefault()}
+                    onCut={(e) => e.preventDefault()}
+                    onDragStart={(e) => e.preventDefault()}
+                  />
+                )}
+              </FormField>
+            </div>
             <FormField
               label="Waste (%)"
               required
@@ -350,8 +366,14 @@ function EstimatorForm({ reference, isOwner, initial, rateLabel, notices }: Prop
         </div>
 
         <div className="order-side stack">
+          <EstimatePanel
+            payload={payload}
+            isOwner={isOwner}
+            blockedMessage={blocked ? 'No result until the owner has set the default rates.' : undefined}
+          />
+          {/* internal rates: kept and sent as before, never shown here */}
           {isOwner ? (
-            <section className="card" aria-label="Cost rates (owner only)">
+            <section className="card" aria-label="Cost rates (owner only)" hidden>
               <h2>Cost rates</h2>
               <p className="hint rate-source">{rateLabel}</p>
               <FormField label="Sheet cost per kg (₹)" error={errorOf('sheetCost')}>
@@ -390,11 +412,6 @@ function EstimatorForm({ reference, isOwner, initial, rateLabel, notices }: Prop
               <p className="hint">Clear both rates to use the Settings default rates.</p>
             </section>
           ) : null}
-          <EstimatePanel
-            payload={payload}
-            isOwner={isOwner}
-            blockedMessage={blocked ? 'No result until the owner has set the default rates.' : undefined}
-          />
         </div>
       </form>
     </>

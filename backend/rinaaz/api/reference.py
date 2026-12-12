@@ -46,4 +46,7 @@ def calc_estimate(body: EstimateIn, user: Me, s: DB):
     assistant_no_owner_fields(user, body)
     _, results = guarded(lambda: svc.estimate_calc(
         s, **body.model_dump(exclude={"customer_name", "note"})))
-    return mask_estimate(user, {}, results)[1]
+    out = mask_estimate(user, {}, results)[1]
+    # one sheet is the calculated total shared over the sheets (not a second formula), sent together so they always agree
+    out.update(pieces=body.pieces, weight_per_sheet_kg=out["total_weight_kg"] / body.pieces)
+    return out

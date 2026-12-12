@@ -42,7 +42,7 @@ export const FIELD_LABEL: Record<FieldName, string> = {
   height: 'Height',
   width: 'Width',
   thickness: 'Thickness',
-  sell: 'Sell price per kg',
+  sell: 'Price',
   lossPercent: 'Waste',
   note: 'Note',
   sheetCost: 'Sheet cost per kg',
@@ -168,7 +168,7 @@ export function validateEstimate(v: EstimateValues, { isOwner }: { isOwner: bool
   e.height = checkNumber('Height', v.height, { gt: 0, max: 10_000 }, 'the height in inches');
   e.width = checkNumber('Width', v.width, { gt: 0, max: 10_000 }, 'the width in inches');
   e.thickness = checkNumber('Thickness', v.thickness, { gt: 0, max: 1_000 }, 'the thickness in mm');
-  e.sell = checkNumber('Sell price per kg', v.sell, { gt: 0, max: 1_000_000 }, 'the sell price per kg');
+  e.sell = checkNumber('Price', v.sell, { gt: 0, max: 1_000_000 }, 'the price');
   if (v.lossPercent.trim() === '') e.lossPercent = 'Enter the waste as a percentage (30 is usual)';
   else if (percentToFraction(v.lossPercent) === null)
     e.lossPercent = 'Waste must be less than 100 % and not below 0 %';

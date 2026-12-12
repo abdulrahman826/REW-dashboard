@@ -58,7 +58,13 @@ export function EstimatePanel({ payload, isOwner, blockedMessage }: Props) {
     body = (
       <>
         <dl className="details calc-figures">
-          <dt>Sheet weight</dt>
+          <dt>Number of sheets</dt>
+          <dd className="num">{r.pieces}</dd>
+          <dt>Weight per sheet</dt>
+          <dd className="num" title={`${r.weight_per_sheet_kg} kg`}>
+            {formatKg(r.weight_per_sheet_kg)}
+          </dd>
+          <dt>Total weight</dt>
           <dd className="num" title={`${r.total_weight_kg} kg`}>
             {formatKg(r.total_weight_kg)}
           </dd>
@@ -96,8 +102,8 @@ export function EstimatePanel({ payload, isOwner, blockedMessage }: Props) {
           ) : null}
         </dl>
         <p className="hint">
-          Weights are for all the pieces together. Final weight = sheet weight - waste; the sell value is the
-          final weight times the price per kg.
+          Total, final and waste weight are for all the sheets together. Final weight = total weight - waste;
+          the sell value is the final weight times the price per kg.
         </p>
         {ownerRows ? (
           <p className="hint">

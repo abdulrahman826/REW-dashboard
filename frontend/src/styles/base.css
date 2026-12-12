@@ -157,6 +157,23 @@ input.num {
   text-align: right;
 }
 
+/* the selling price on a new estimate: white dots on a black box, its label for screen readers only (it keeps its
+   space, so the box stays level with the field beside it). Without text-security support the digits stay black on
+   black: never readable. */
+.price-field .field label {
+  visibility: hidden;
+}
+input.control.masked {
+  background: #000;
+  color: #000;
+  caret-color: #fff;
+}
+@supports (-webkit-text-security: disc) {
+  input.control.masked {
+    -webkit-text-security: disc;
+    color: #fff;
+  }
+}
 .field label {
   display: block;
   margin-bottom: var(--space-1);
