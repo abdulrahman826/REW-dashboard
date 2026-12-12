@@ -3,6 +3,7 @@ import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStor
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { NETWORK_MESSAGE, networkStatus } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { Jarvis } from '../jarvis/JarvisPanel';
 import { SessionBanner, useNow } from '../auth/SessionBanner';
 import { formatRemaining } from '../lib/dates';
 import { SHORTCUT_LIST, useShortcuts } from '../lib/shortcuts';
@@ -111,6 +112,8 @@ export function Layout() {
             </Badge>
           ) : null}
           <SessionClock />
+          {/* keyed: a different person logging in starts an empty conversation */}
+          <Jarvis key={user?.id} />
           <button type="button" className="btn btn-quiet" onClick={() => setHelpOpen(true)}>
             Shortcuts
           </button>

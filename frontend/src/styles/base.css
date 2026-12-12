@@ -1300,3 +1300,115 @@ kbd {
     min-height: 44px;
   }
 }
+
+/* ---------- JARVIS assistant ---------- */
+.jarvis-toggle {
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+.jarvis-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.jarvis-dot.busy {
+  animation: jarvis-pulse 1s ease-in-out infinite alternate;
+}
+@keyframes jarvis-pulse {
+  to {
+    opacity: 0.25;
+  }
+}
+/* over the page and its header, under dialogs (50) and messages (60) */
+.jarvis {
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: min(400px, 100vw);
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: -8px 0 24px rgb(0 0 0 / 0.08);
+}
+.jarvis-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--topbar-h);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.jarvis-head h2 {
+  margin: 0;
+  font-size: var(--text-section);
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+.jarvis-body {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-4);
+}
+.jarvis-log {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.jarvis-you {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+.jarvis-reply {
+  padding: var(--space-1) var(--space-3);
+  border-left: 3px solid var(--border);
+}
+.jarvis-reply strong {
+  display: block;
+}
+.jarvis-refused {
+  border-left-color: var(--warn);
+}
+.jarvis-error {
+  border-left-color: var(--danger);
+  background: var(--danger-bg);
+}
+.jarvis-choices {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+}
+.jarvis-choices .btn {
+  text-align: left;
+}
+.jarvis-reply a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.jarvis-form {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) 0;
+  border-top: 1px solid var(--border);
+}
+.jarvis-form .control {
+  flex: 1;
+  min-width: 0;
+}
+.jarvis-note {
+  margin: 0;
+  padding: var(--space-2) var(--space-4) var(--space-3);
+}

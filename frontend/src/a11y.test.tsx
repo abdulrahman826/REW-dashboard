@@ -1,4 +1,5 @@
 import { cleanup, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from './routes';
@@ -146,6 +147,16 @@ describe('axe: no serious or critical violations', () => {
     );
     renderApp(<AppRoutes />, { route: '/login' });
     await screen.findByRole('heading', { level: 1 });
+    expect(await violations()).toEqual([]);
+  });
+
+  it('the JARVIS panel with a customer question open', async () => {
+    stubEverything(true);
+    renderApp(<AppRoutes />, { route: '/orders' });
+    await userEvent.click(await screen.findByRole('button', { name: 'JARVIS' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Ask JARVIS' }), 'test balance{Enter}');
+    await screen.findByText(/^Did you mean /);
+    await waitFor(() => expect(document.querySelector('.spinner, .skeleton')).toBeNull(), { timeout: 4000 });
     expect(await violations()).toEqual([]);
   });
 });
