@@ -2,8 +2,8 @@
  * JARVIS, the part that does not care how the words arrived: transcript -> intent -> allowed lookup -> reply.
  * The text box calls `respond` today; a voice service calls the same function later.
  *
- * Read-only by construction: the only way out of here is the `get` it is given, and its type admits just the six
- * read paths below. Nothing a person types is ever used as a path: it only selects one of these lookups.
+ * Lookups go through the `get` it is given, whose type admits just the read paths below. Nothing here writes: a
+ * change is only described, and ./actions sends it after a "confirm". Nothing a person types is used as a path.
  * The one owner-only answer is the profit question, from the report only the owner's login is allowed to read;
  * no other reply carries a cost, margin or profit figure.
  */
@@ -16,22 +16,39 @@ import type {
   JobLifecycle,
   JobOut,
   Page,
+  Reference,
   ReportSummary,
 } from '../api/types';
 import { addDaysISO, todayISO } from '../lib/dates';
 import { formatDate, formatRupees } from '../lib/format';
-import { normalize, parseCommand, type CustomerQuestion, type Intent, type Stage } from './parse';
+import { perform, type Action, type Post } from './actions';
+import {
+  normalize,
+  parseCommand,
+  type CustomerQuestion,
+  type Intent,
+  type PayMode,
+  type Stage,
+} from './parse';
 
 export type ReadPath =
-  '/customers' | `/customers/${number}` | '/dues' | '/jobs' | '/inventory/items' | '/reports/summary';
+  | '/customers'
+  | `/customers/${number}`
+  | '/dues'
+  | '/jobs'
+  | '/inventory/items'
+  | '/reference'
+  | '/reports/summary';
 export type Get = <T>(path: ReadPath, params?: Params) => Promise<T>;
 
 export interface Choice {
   label: string;
-  question: CustomerQuestion;
-  customerId: number;
+  /** what typing this would pick it */
   name: string;
+  go: () => Promise<Turn>;
 }
+/** A request that is about one customer. name '' = not said yet. */
+type Named = Extract<Intent, { name: string }>;
 export interface Reply {
   tone: 'answer' | 'question' | 'refused' | 'error';
   /** one or two sentences that stand on their own (what a voice would say) */
@@ -39,15 +56,20 @@ export interface Reply {
   details?: string[];
   choices?: Choice[];
   link?: { to: string; label: string };
+  /** a change waiting for "confirm" */
+  confirm?: Action;
 }
-/** What JARVIS is waiting for: a pick from `choices`, or (none) a customer name. */
+/** What JARVIS is waiting for: a confirmation, a pick from `choices`, or (neither) a customer name. */
 export interface Pending {
-  question: CustomerQuestion;
+  asked?: Named;
   choices: Choice[];
+  action?: Action;
 }
 export interface Turn {
   reply: Reply;
   pending: Pending | null;
+  /** something was written: whatever the screens show is now out of date */
+  saved?: boolean;
 }
 
 const LINES = 10;
@@ -117,34 +139,41 @@ const identity = (c: { name: string; place: string | null; phone: string | null 
 };
 
 /**
- * Only one case answers straight away: the whole name was said and nobody else resembles it. Anything less
- * (another similar name, another spelling, part of a name) is put back to the person, and no money is fetched.
+ * Only one case goes straight on: the whole name was said and nobody else resembles it. Anything less (another
+ * similar name, another spelling, part of a name) is put back to the person, and no money is fetched or prepared.
  */
-async function aboutCustomer(question: CustomerQuestion, typed: string, get: Get): Promise<Turn> {
+async function aboutCustomer(asked: Named, get: Get): Promise<Turn> {
+  const typed = asked.name;
+  const newOrder = asked.kind === 'newOrder';
   if (typed === '') {
+    if (newOrder) return answer('Who is the order for? Fill in the form.', undefined, orderForm());
     const what = {
       balance: 'Whose balance?',
       credit: 'Whose credit?',
       customer: 'Which customer?',
       customerOrders: 'Whose orders?',
+      payment: 'Who is the payment from?',
     };
     return done(
-      { tone: 'question', text: `${what[question]} Type the customer name.` },
-      { question, choices: [] },
+      { tone: 'question', text: `${what[asked.kind]} Type the customer name.` },
+      { asked, choices: [] },
     );
   }
   const everyone = await allCustomers(get);
   const exact = everyone.find((c) => normalize(c.name) === typed);
   const found = everyone.filter((c) => resembles(typed, normalize(c.name)));
-  if (exact && found.length <= 1) return lookUp(question, exact.id, get);
-  if (found.length === 0) return answer(`No customer matches "${typed}".`);
+  if (exact && found.length <= 1) return forCustomer(asked, exact, get);
+  if (found.length === 0) {
+    const none = `No customer matches "${typed}".`;
+    if (newOrder) return answer(none, ['The order form can add a new customer.'], orderForm());
+    return answer(none, asked.kind === 'payment' ? ['Nothing was saved.'] : undefined);
+  }
 
   const ordered = exact ? [exact, ...found.filter((c) => c !== exact)] : found;
   const choices: Choice[] = ordered.slice(0, CHOICES).map((c) => ({
     label: [c.name, c.place, c.phone].filter(Boolean).join(' · '),
-    question,
-    customerId: c.id,
     name: normalize(c.name),
+    go: () => forCustomer(asked, c, get),
   }));
   const text =
     found.length === 1
@@ -152,7 +181,141 @@ async function aboutCustomer(question: CustomerQuestion, typed: string, get: Get
       : `${found.length} customers could be "${typed}". Which one?`;
   const details =
     found.length > CHOICES ? [`Showing ${CHOICES}. Type the full name for another one.`] : undefined;
-  return done({ tone: 'question', text, choices, ...(details ? { details } : {}) }, { question, choices });
+  return done({ tone: 'question', text, choices, ...(details ? { details } : {}) }, { asked, choices });
+}
+
+async function forCustomer(asked: Named, c: CustomerListItem, get: Get): Promise<Turn> {
+  if (asked.kind === 'payment') return paymentCard(asked, c.id, get);
+  if (asked.kind === 'newOrder') return orderFor(c);
+  return lookUp(asked.kind, c.id, get);
+}
+
+// ---------- changes: only described here ----------
+const orderForm = (customer?: string) => ({
+  to: customer ? `/orders/new?customer=${encodeURIComponent(customer)}` : '/orders/new',
+  label: 'Open the order form',
+});
+
+const orderFor = (c: CustomerListItem): Turn =>
+  answer(
+    `New order for ${identity(c)}.`,
+    [
+      'Type the sizes and weight in the order form and check the amount there. Nothing is saved until you press Save.',
+    ],
+    orderForm(c.name),
+  );
+
+const HOW_TO_CONFIRM = 'Say “confirm” or press Confirm. Anything else cancels it.';
+
+const confirmation = (text: string, details: string[], action: Action): Turn =>
+  done(
+    { tone: 'question', text, details: [...details, HOW_TO_CONFIRM], confirm: action },
+    { choices: [], action },
+  );
+
+/** payment word -> the mode's name in Settings, without spaces */
+const MODE_NAMES: Record<PayMode, string> = {
+  cash: 'cash',
+  upi: 'upi',
+  phonepe: 'phonepay',
+  gpay: 'googlepay',
+  bank: 'banktransfer',
+  cheque: 'cheque',
+};
+
+async function paymentCard(asked: Extract<Intent, { kind: 'payment' }>, id: number, get: Get): Promise<Turn> {
+  const c = await get<CustomerDetail>(`/customers/${id}`);
+  let jobId: number | undefined;
+  if (asked.orderNo !== null) {
+    const found = await get<Page<JobOut>>('/jobs', { q: String(asked.orderNo), limit: PAGE });
+    const job = found.items.find((row) => row.order_no === asked.orderNo);
+    if (!job || job.customer_id !== c.id) {
+      return answer(`Order #${asked.orderNo} is not one of ${c.name}’s orders.`, ['Nothing was saved.']);
+    }
+    jobId = job.id;
+  }
+  let mode: { id: number; name: string } | undefined;
+  if (asked.mode) {
+    const wanted = MODE_NAMES[asked.mode];
+    const reference = await get<Reference>('/reference');
+    mode = reference.payment_modes.find((m) => m.name.toLowerCase().replace(/[^a-z]/g, '') === wanted);
+  }
+  const who = identity(c);
+  const amount = formatRupees(asked.amount);
+  return confirmation(
+    `Record ${amount} received from ${who}?`,
+    [
+      `Outstanding now: ${money(c.outstanding_paise)}`,
+      asked.orderNo !== null
+        ? `Against order #${asked.orderNo}; anything extra is kept as credit`
+        : 'Goes to the oldest unpaid orders first; anything extra is kept as credit',
+      `Paid by: ${mode?.name ?? 'not set'}`,
+      'Date: today',
+    ],
+    {
+      path: '/payments',
+      body: {
+        customer_id: c.id,
+        amount_rupees: asked.amount,
+        ...(jobId ? { job_id: jobId } : {}),
+        ...(mode ? { mode_id: mode.id } : {}),
+        note: 'Recorded with JARVIS',
+      },
+      key: crypto.randomUUID(),
+      saved: `Recorded ${amount} received from ${who}.`,
+      link: { to: `/customers/${c.id}`, label: 'Open customer page' },
+      after: async (read) => {
+        const now = await read<CustomerDetail>(`/customers/${c.id}`);
+        return [
+          `Outstanding now: ${money(now.outstanding_paise)}`,
+          `Credit held: ${money(now.credit_paise)}`,
+        ];
+      },
+    },
+  );
+}
+
+async function stockCard(asked: Extract<Intent, { kind: 'stockChange' }>, get: Get): Promise<Turn> {
+  const found = await findStock(asked.thickness, asked.words, get);
+  if ('reply' in found) return found;
+  const sheets = found.rows.filter((i) => i.kind === 'sheet');
+  const adding = asked.direction === 'plus';
+  const sheetWord = many(asked.qty, 'sheet');
+  const card = (item: InventoryItemOut): Turn =>
+    confirmation(
+      `${adding ? 'Add' : 'Remove'} ${sheetWord} ${adding ? 'to' : 'from'} ${item.label}?`,
+      [
+        `On hand now: ${item.on_hand}`,
+        adding
+          ? 'This corrects the count. Stock bought from a supplier goes in as a supplier bill instead.'
+          : 'This corrects the count.',
+      ],
+      {
+        path: '/inventory/adjustments',
+        body: { item_id: item.id, kind: asked.direction, qty: asked.qty, reason: 'Adjusted with JARVIS' },
+        key: crypto.randomUUID(),
+        saved: `${adding ? 'Added' : 'Removed'} ${sheetWord} ${adding ? 'to' : 'from'} ${item.label}.`,
+        link: { to: '/inventory', label: 'Open inventory' },
+        after: async (read) => {
+          const { items } = await read<InventoryList>('/inventory/items');
+          const now = items.find((i) => i.id === item.id);
+          return now ? [`On hand now: ${now.on_hand}`] : [];
+        },
+      },
+    );
+
+  if (sheets.length === 0) return answer('No sheet item matches that.', ['Nothing was saved.']);
+  if (sheets.length === 1) return card(sheets[0]!);
+  const choices: Choice[] = sheets.slice(0, CHOICES).map((item) => ({
+    label: `${item.label} (now ${item.on_hand})`,
+    name: normalize(item.label),
+    go: () => Promise.resolve(card(item)),
+  }));
+  const details = sheets.length > CHOICES ? ['Say the material and thickness to narrow it down.'] : undefined;
+  return done(
+    { tone: 'question', text: 'Which item?', choices, ...(details ? { details } : {}) },
+    { choices },
+  );
 }
 
 async function lookUp(question: CustomerQuestion, id: number, get: Get): Promise<Turn> {
@@ -285,9 +448,16 @@ const materialKey = (text: string) =>
     .replace(/\baluminum\b/g, 'aluminium')
     .split(' ');
 
-async function stockOf(thickness: number | null, words: string[], get: Get): Promise<Turn> {
+const INVENTORY_LINK = { to: '/inventory', label: 'Open inventory' };
+
+/** The items a material and thickness name, or the reply saying why there are none. */
+async function findStock(
+  thickness: number | null,
+  words: string[],
+  get: Get,
+): Promise<{ rows: InventoryItemOut[] } | Turn> {
   const { items } = await get<InventoryList>('/inventory/items');
-  const link = { to: '/inventory', label: 'Open inventory' };
+  const link = INVENTORY_LINK;
   if (items.length === 0) return answer('No stock items are set up in Inventory yet.', undefined, link);
 
   let rows: InventoryItemOut[] = items;
@@ -319,6 +489,13 @@ async function stockOf(thickness: number | null, words: string[], get: Get): Pro
       });
     }
   }
+  return { rows };
+}
+
+async function stockOf(thickness: number | null, words: string[], get: Get): Promise<Turn> {
+  const found = await findStock(thickness, words, get);
+  if ('reply' in found) return found;
+  const { rows } = found;
   const sheets = rows.filter((i) => i.kind === 'sheet');
   const offcuts = rows.filter((i) => i.kind === 'offcut');
   const count = (list: InventoryItemOut[]) => list.reduce((n, i) => n + i.on_hand, 0);
@@ -332,7 +509,7 @@ async function stockOf(thickness: number | null, words: string[], get: Get): Pro
       ...shown(sheets, sheets.length, stockLine),
       ...(offcuts.length ? [`Offcuts: ${count(offcuts)}`, ...shown(offcuts, offcuts.length, stockLine)] : []),
     ],
-    link,
+    INVENTORY_LINK,
   );
 }
 
@@ -367,6 +544,8 @@ async function profit(period: 'today' | 'month', today: string, get: Get): Promi
 }
 
 // ---------- the conversation ----------
+const CHANGES =
+  'I can also record a payment (“Ahmed paid 500”), correct stock (“add 5 sheets 2 mm MS”) and open a new order.';
 const HELP = `Ask about customers, balances, credit, orders or stock. For example: ${EXAMPLES.join(' · ')}`;
 
 async function run(intent: Intent, today: string, get: Get): Promise<Turn> {
@@ -375,7 +554,11 @@ async function run(intent: Intent, today: string, get: Get): Promise<Turn> {
     case 'credit':
     case 'customer':
     case 'customerOrders':
-      return aboutCustomer(intent.kind, intent.name, get);
+    case 'payment':
+    case 'newOrder':
+      return aboutCustomer(intent, get);
+    case 'stockChange':
+      return stockCard(intent, get);
     case 'dues':
       return allDues(get);
     case 'order':
@@ -393,11 +576,13 @@ async function run(intent: Intent, today: string, get: Get): Promise<Turn> {
     case 'refused':
       return done({
         tone: 'refused',
-        text: 'I can only look things up. I cannot create, change, cancel or delete anything, or record payments.',
-        details: ['Please use the normal screens for that.'],
+        text:
+          intent.why ??
+          'I can’t do that one. Cancelling, deleting, editing and paying out are done on the normal screens.',
+        details: ['Nothing was saved.', CHANGES],
       });
     case 'help':
-      return answer(HELP);
+      return answer(HELP, [CHANGES]);
     default:
       return done({
         tone: 'question',
@@ -447,8 +632,34 @@ function picked(said: string, choices: Choice[]): Choice | undefined {
   return choices[POSITIONS.findIndex((words) => words.includes(position))];
 }
 
-export function choose(choice: Choice, get: Get): Promise<Turn> {
-  return safely(() => lookUp(choice.question, choice.customerId, get));
+export function choose(choice: Choice): Promise<Turn> {
+  return safely(choice.go);
+}
+
+const CONFIRM = /^(?:(?:yes|haan|han|ji|ok|okay|pakka) )?confirm(?: (?:it|karo|kar do|kardo|hai))?$/;
+const NO = /^(no|nahi|nahin|none|cancel|cancel it|never mind|rehne do|mat karo)$/;
+const YES = /^(yes|y|haan|han|ha|ji|ji haan|ok|okay)$/;
+
+/** While a change waits, only "confirm" saves it; a plain yes asks again; anything else drops it. */
+async function confirming(
+  said: string,
+  text: string,
+  action: Action,
+  get: Get,
+  today: string,
+  post: Post | undefined,
+): Promise<Turn> {
+  if (CONFIRM.test(said) && post) return perform(action, post, get);
+  if (NO.test(said)) return answer('Cancelled. Nothing was saved.');
+  if (YES.test(said)) {
+    return done(
+      { tone: 'question', text: 'To save it, say “confirm” or press Confirm.', confirm: action },
+      { choices: [], action },
+    );
+  }
+  const next = await respond(text, null, get, today, post);
+  const dropped = 'The change waiting for confirmation was not saved.';
+  return { ...next, reply: { ...next.reply, details: [...(next.reply.details ?? []), dropped] } };
 }
 
 export function respond(
@@ -456,18 +667,20 @@ export function respond(
   pending: Pending | null,
   get: Get,
   today: string = todayISO(),
+  post?: Post,
 ): Promise<Turn> {
   const said = normalize(text);
+  if (pending?.action) return confirming(said, text, pending.action, get, today, post);
+  if (CONFIRM.test(said)) return Promise.resolve(answer('There is nothing waiting to be saved.'));
   let intent = parseCommand(text);
   if (pending) {
     const choice = picked(said, pending.choices);
-    if (choice) return choose(choice, get);
-    if (/^(no|nahi|nahin|none|cancel|never mind|rehne do)$/.test(said)) {
-      return Promise.resolve(answer('Okay, nothing looked up.'));
-    }
+    if (choice) return choose(choice);
+    if (NO.test(said)) return Promise.resolve(answer('Okay, nothing was looked up or saved.'));
     // a short reply that is no command of its own is the name we are waiting for
-    if (intent.kind === 'unknown' && said.split(' ').length <= 4)
-      intent = { kind: pending.question, name: said };
+    if (pending.asked && intent.kind === 'unknown' && said.split(' ').length <= 4) {
+      intent = { ...pending.asked, name: said };
+    }
   }
   return safely(() => run(intent, today, get));
 }

@@ -60,21 +60,135 @@ describe('stock questions', () => {
   });
 });
 
-describe('anything that would change data is refused', () => {
+describe('money received from a customer', () => {
+  it.each([
+    'Ahmed paid 5000',
+    'Ahmed ne 5000 diye',
+    'Ahmed ne 5,000 rupaye jama kiye hai',
+    'Record that we received ₹5,000 from Ahmed.',
+    'received 5000 from Ahmed',
+    'record a payment of 5000 from Ahmed',
+    'add payment 5000 for Ahmed',
+    'Ahmed se 5000 le liye',
+    '5000 rupees mila Ahmed se',
+    'Ahmed ka 5000 jama karo',
+  ])('%s', (text) => {
+    expect(parseCommand(text)).toEqual({
+      kind: 'payment',
+      name: 'ahmed',
+      amount: 5000,
+      orderNo: null,
+      mode: null,
+    });
+  });
+
+  it('takes an order number and how it was paid', () => {
+    expect(parseCommand('Ahmed paid 2000 cash for order 12')).toEqual({
+      kind: 'payment',
+      name: 'ahmed',
+      amount: 2000,
+      orderNo: 12,
+      mode: 'cash',
+    });
+    expect(parseCommand('received 750 from Ravi Traders by UPI')).toMatchObject({
+      name: 'ravi traders',
+      mode: 'upi',
+    });
+  });
+
+  it('asks who when no one is named', () => {
+    expect(parseCommand('Record that we received ₹5,000 from this customer.')).toMatchObject({
+      kind: 'payment',
+      name: '',
+      amount: 5000,
+    });
+  });
+
+  it.each([
+    'we paid 5000',
+    'we paid Ahmed 5000',
+    'paid 5000 to Ahmed',
+    'Ahmed ko 5000 diye',
+    'humne Ahmed ko 5000 diye',
+    'hum ne 5000 diye',
+    'Ahmed ne 5000 nahi diye',
+    'did Ahmed pay 5000',
+    'kya Ahmed ne 5000 diye',
+    'Ahmed paid 5 hazar',
+    'Ahmed paid 5k',
+    'Ahmed paid 99.50',
+    'Ahmed paid 0',
+    'salary 5000 paid',
+    'add 5000 for Ahmed',
+    '5000 for Ahmed',
+  ])('"%s" is never read as money received', (text) => {
+    expect(parseCommand(text).kind).not.toBe('payment');
+  });
+
+  it('says why a figure in words is not accepted', () => {
+    expect(parseCommand('Ahmed paid 5 hazar')).toEqual({
+      kind: 'refused',
+      why: 'Write the amount in full figures, for example 5000.',
+    });
+  });
+});
+
+describe('stock changes', () => {
+  it.each([
+    ['add 5 sheets to stock', 'plus', 5, null, []],
+    ['add 5 sheets of 2 mm MS to stock', 'plus', 5, 2, ['ms']],
+    ['stock mein 10 sheet jod do', 'plus', 10, null, []],
+    ['remove 2 sheets', 'minus', 2, null, []],
+    ['MS ki 5 sheet stock se nikalo', 'minus', 5, null, ['ms']],
+    ['deduct 3 stainless sheets 2mm', 'minus', 3, 2, ['stainless']],
+  ])('%s', (text, direction, qty, thickness, material) => {
+    expect(parseCommand(text)).toEqual({
+      kind: 'stockChange',
+      direction,
+      qty,
+      thickness,
+      words: material,
+    });
+  });
+
+  it.each([
+    'add sheets to stock',
+    'add 5 sheets 96 x 48 to stock',
+    'delete 2 sheets',
+    '5 sheet stock mein mat jodo',
+    'stock se 2 sheet nahi nikalo',
+  ])('"%s" is refused rather than guessed', (text) => {
+    expect(parseCommand(text).kind).toBe('refused');
+  });
+});
+
+describe('new orders', () => {
   it.each([
     'Jarvis, create an order for Ahmed.',
     'new order for Ahmed',
     'Ahmed ke liye order banao',
-    'Record that we received ₹5,000 from this customer.',
-    'Ahmed paid 5000',
-    'Ahmed ne 5000 diye',
+    'Ahmed ko 2 sheet ka order likhna hai',
+    'make a new order for Ahmed 4 pieces 2 mm',
+  ])('%s', (text) => {
+    expect(parseCommand(text)).toEqual({ kind: 'newOrder', name: 'ahmed' });
+  });
+
+  it('without a name', () => {
+    expect(parseCommand('new order')).toEqual({ kind: 'newOrder', name: '' });
+  });
+});
+
+describe('every other change is refused', () => {
+  it.each([
     'Mark order 128 as completed.',
     'order 128 complete karo',
     'please cancel order 128',
     'can you delete customer Ahmed',
-    'add 5 sheets to stock',
     'stock adjust karo',
     'start order 128',
+    'void the last payment',
+    'edit order 12',
+    'refund 500 to Ahmed',
   ])('%s', (text) => {
     expect(parseCommand(text).kind).toBe('refused');
   });
@@ -87,15 +201,6 @@ describe('anything that would change data is refused', () => {
 });
 
 describe('everyday phrasings', () => {
-  it.each([
-    'Ahmed ko 2 sheet ka order likhna hai',
-    'MS ki 5 sheet stock se nikalo',
-    '500 rupees mila Ahmed se',
-    'Ahmed se 500 le liye',
-  ])('"%s" is a change, so it is refused', (text) => {
-    expect(parseCommand(text)).toEqual({ kind: 'refused' });
-  });
-
   it('new and latest orders are not a customer name', () => {
     expect(parseCommand('new orders today')).toEqual({ kind: 'todayOrders' });
     expect(parseCommand('Ahmed ka naya order')).toEqual({ kind: 'customerOrders', name: 'ahmed' });

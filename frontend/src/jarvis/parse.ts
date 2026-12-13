@@ -10,6 +10,7 @@
 export type Stage = 'pending' | 'in_progress' | 'completed' | 'cancelled';
 export type CustomerQuestion = 'balance' | 'credit' | 'customer' | 'customerOrders';
 
+export type PayMode = 'cash' | 'upi' | 'phonepe' | 'gpay' | 'bank' | 'cheque';
 export type Intent =
   | { kind: CustomerQuestion; name: string } // name '' = not said yet
   | { kind: 'dues' }
@@ -19,7 +20,16 @@ export type Intent =
   | { kind: 'todayOrders' }
   | { kind: 'ordersByStage'; stage: Stage }
   | { kind: 'stock'; thickness: number | null; words: string[] } // words = what is left to name a material
-  | { kind: 'refused' }
+  | { kind: 'payment'; name: string; amount: number; orderNo: number | null; mode: PayMode | null }
+  | {
+      kind: 'stockChange';
+      direction: 'plus' | 'minus';
+      qty: number;
+      thickness: number | null;
+      words: string[];
+    }
+  | { kind: 'newOrder'; name: string }
+  | { kind: 'refused'; why?: string }
   | { kind: 'help' }
   | { kind: 'unknown' };
 
@@ -78,6 +88,122 @@ function isCommandToChange(s: string): boolean {
   return /\d/.test(rest) && handed.test(rest) && !ASKING.test(rest);
 }
 
+// ---------- the three changes JARVIS can prepare; each still needs a confirmation (./assistant) ----------
+const AMOUNT = '(?:₹ ?)?(?<amount>\\d+)(?: (?:rupees|rupee|rupaye|rupay|rs|inr))?';
+const WHO = '(?<name>.+?)';
+/** Money coming IN only, as whole sentences: who paid and who was paid must never be a guess. */
+const RECEIVED = [
+  `${WHO} (?:has )?(?:paid|gave)(?: us)? ${AMOUNT}`,
+  `${WHO} ne ${AMOUNT} (?:diye|diya|de diye|de diya|jama kiye|jama kiya|jama karaye)(?: hai| hain)?`,
+  `${WHO} se ${AMOUNT} (?:mila|mile|mil gaya|mil gaye|liya|liye|le liya|le liye|aaya|aaye|aya)(?: hai| hain)?`,
+  `${AMOUNT} (?:mila|mile) ${WHO} se`,
+  `${WHO} (?:ka|ke|se) ${AMOUNT} jama (?:karo|kar do|kardo|likho|likh do)`,
+  `(?:a )?(?:payment )?(?:of )?${AMOUNT} (?:payment )?(?:received )?from ${WHO}`,
+  `(?:a )?payment (?:of )?${AMOUNT} for ${WHO}`, // "5000 for Ahmed" alone could be money going out
+  `(?:a )?payment from ${WHO} (?:of )?${AMOUNT}`,
+].map((pattern) => new RegExp(`^${pattern}$`));
+const LEAD = /^(?:(?:please|pls|record|note|enter|add|that|we|have|received|got) )+/;
+const NOBODY = /^(this customer|the customer|customer|him|her|them|this one)$/;
+/** In a "name", these mean the sentence says something else (money going out, a negation, a question). */
+const NOT_A_PAYER = words(
+  'ko to we us i hum humne maine main from se ne not nahi nahin did has is was kya kitna kitne shop salary supplier ' +
+    'expense worker paid gave received order',
+);
+const MODE =
+  /\b(?:(?:by|in|via|through) )?(cash|upi|phonepe|phone pay|gpay|google pay|bank transfer|bank|cheque)(?: (?:se|me|mein))?(?=$| )/;
+const ORDER_REF =
+  /\b(?:(?:for|against|on) )?order (?:(?:no|number|num) )?#? ?(\d{1,9})(?: (?:ke liye|ke|ka|ki))?(?=$| )/;
+
+function paymentIn(s: string): Intent | null {
+  let rest = s;
+  const mode = MODE.exec(rest)?.[1];
+  if (mode) rest = rest.replace(MODE, '');
+  const order = ORDER_REF.exec(rest);
+  if (order) rest = rest.replace(ORDER_REF, '');
+  rest = rest.replace(/\s+/g, ' ').trim().replace(LEAD, '');
+  for (const pattern of RECEIVED) {
+    const found = pattern.exec(rest)?.groups;
+    if (!found) continue;
+    const name = NOBODY.test(found.name!) ? '' : found.name!;
+    if (name.split(' ').some((w) => NOT_A_PAYER.has(w))) continue;
+    const amount = Number(found.amount);
+    if (amount < 1) return null;
+    return {
+      kind: 'payment',
+      name: nameIn(name),
+      amount,
+      orderNo: order ? Number(order[1]) : null,
+      mode: mode
+        ? (mode
+            .replace('phone pay', 'phonepe')
+            .replace('google pay', 'gpay')
+            .replace(' transfer', '') as PayMode)
+        : null,
+    };
+  }
+  return null;
+}
+
+const ADD = /^(?:please )?(?:add|increase)\b|\b(jodo|jod do|daalo|dalo|daal do|dal do|badhao|badha do)\b/;
+const TAKE =
+  /^(?:please )?(?:remove|deduct|reduce|take out)\b|\b(nikalo|nikal do|ghatao|ghata do|hatao|hata do|kam karo|kam kar do)\b/;
+const MOVE_WORDS = words(
+  'add increase remove deduct reduce take out jodo jod do daalo dalo daal dal badhao badha nikalo nikal ghatao ghata ' +
+    'hatao hata kam kar karo by se',
+);
+
+function stockChange(s: string): Intent | null {
+  if (!/\b(sheets?|stock|inventory)\b/.test(s) || /\b(orders?|customers?|payments?|item|delete)\b/.test(s))
+    return null;
+  const direction = ADD.test(s) ? 'plus' : TAKE.test(s) ? 'minus' : null;
+  if (!direction) return null;
+  if (/\b(mat|not|nahi|nahin|never|don t)\b/.test(s)) return { kind: 'refused' };
+  const thickness = /(\d+(?:\.\d+)?) mm\b/.exec(s);
+  const numbers = s.replace(/\d+(?:\.\d+)? mm\b/g, ' ').match(/\d+(?:\.\d+)?/g) ?? [];
+  const qty = Number(numbers[0]);
+  if (numbers.length !== 1 || !Number.isInteger(qty) || qty < 1) {
+    return {
+      kind: 'refused',
+      why: 'For a stock change, say one number of sheets, for example “add 5 sheets 2 mm MS”.',
+    };
+  }
+  const material = s
+    .split(' ')
+    .filter((w) => !FILLER.has(w) && !STOCK_FILLER.has(w) && !MOVE_WORDS.has(w) && !/^[\d.#₹]+$/.test(w));
+  return {
+    kind: 'stockChange',
+    direction,
+    qty,
+    thickness: thickness ? Number(thickness[1]) : null,
+    words: material,
+  };
+}
+
+const NEW_ORDER = [
+  /^(?:please )?(?:(?:create|make|add|book|enter) )?(?:an? )?(?:new )?order (?:for|of) (.+)$/,
+  /^(.+?) (?:ke liye|ko) (?:.*? )?order (?:banao|bana do|banado|likho|likh do|likhna hai|daalo|dalo|add karo)$/,
+  /^(.+?) (?:ka|ke) (?:ek )?(?:naya )?order (?:banao|bana do|banado|likho|likh do|daalo|dalo|add karo)$/,
+];
+
+function newOrder(s: string): Intent | null {
+  if (
+    /^(?:please )?(?:(?:create|make|add|book|enter) )?(?:an? )?(?:new )?order$|^naya order(?: banao)?$/.test(
+      s,
+    )
+  ) {
+    return { kind: 'newOrder', name: '' };
+  }
+  for (const pattern of NEW_ORDER) {
+    const found = pattern.exec(s)?.[1];
+    // sizes are not carried over: the order form is where they are typed and checked
+    if (found) return { kind: 'newOrder', name: nameIn(found.split(/ (?=\d)/)[0]!) };
+  }
+  return null;
+}
+
+const FIGURE_IN_WORDS = /\d ?(k|hazar|hazaar|hajar|thousand|lakh|lac|crore|sau|hundred)\b|\d\.\d+(?! ?mm)\b/;
+const MONEY_WORDS = /\b(paid|gave|received|diye|diya|jama|mila|mile|liya|liye|payment)\b/;
+
 /** The words left after trimming filler from both ends. */
 function nameIn(s: string): string {
   const parts = s.split(' ').filter((w) => w !== '');
@@ -111,6 +237,11 @@ export function parseCommand(text: string): Intent {
   const s = normalize(text).replace(/^(hey |ok |okay )?jarvis\b ?/, '');
   if (s === '' || /^(help|what can you do|commands|madad|hi|hello|namaste|salam)$/.test(s))
     return { kind: 'help' };
+  if (FIGURE_IN_WORDS.test(s) && MONEY_WORDS.test(s)) {
+    return { kind: 'refused', why: 'Write the amount in full figures, for example 5000.' };
+  }
+  const change = paymentIn(s) ?? stockChange(s) ?? newOrder(s);
+  if (change) return change;
   if (isCommandToChange(s)) return { kind: 'refused' };
 
   // a customer may have such a word in their name, so a balance or credit question goes first

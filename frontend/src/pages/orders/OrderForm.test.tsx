@@ -149,6 +149,16 @@ describe('new order: roles', () => {
   });
 });
 
+describe('new order opened with a customer in the address', () => {
+  it('fills in only the name, and the form is not counted as changed', async () => {
+    stubApi(owner());
+    page('/orders/new?customer=Ahmed%20Khan');
+    await ready();
+    expect(field(/^Customer/)).toHaveValue('Ahmed Khan');
+    expect(field(/^Height/)).toHaveValue('');
+  });
+});
+
 describe('new order: entry', () => {
   it('tab order follows the brief: customer, date, height, width, thickness, pieces, weight, price, mode, paid, notes, Save', async () => {
     const user = userEvent.setup();

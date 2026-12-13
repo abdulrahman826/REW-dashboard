@@ -1393,6 +1393,11 @@ kbd {
 .jarvis-choices .btn {
   text-align: left;
 }
+.jarvis-confirm {
+  display: flex;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+}
 .jarvis-reply a {
   display: inline-flex;
   align-items: center;
@@ -1411,4 +1416,11 @@ kbd {
 .jarvis-note {
   margin: 0;
   padding: var(--space-2) var(--space-4) var(--space-3);
+}
+.jarvis-aloud {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-4) var(--space-2);
 }

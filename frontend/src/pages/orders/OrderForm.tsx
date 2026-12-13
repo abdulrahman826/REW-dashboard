@@ -107,6 +107,9 @@ function NewOrder() {
       `Could not load estimate #${estimateId}: ${errorMessage(draft.error)}. Enter the order by hand.`,
     );
   if (!isOwner) initial = { ...initial, density: '' };
+  // JARVIS opens the form for a customer it has confirmed; everything else is typed and checked here
+  const customer = searchParams.get('customer');
+  if (customer && !draftData) initial = { ...initial, customer: customer.slice(0, 100) };
 
   let rateLabel: string | null = null;
   if (isOwner) {
@@ -216,6 +219,15 @@ function OrderFormBody({
   const formRef = useRef<HTMLFormElement>(null);
   const [values, setValues] = useState<FormValues>(initial);
   const [baseline, setBaseline] = useState<FormValues>(initial);
+  // that link can also arrive while this form is already open: take the name only if nothing has been typed yet
+  const [linked, setLinked] = useState(initial.customer);
+  if (mode === 'create' && initial.customer !== linked) {
+    setLinked(initial.customer);
+    if (!isDirty(values, baseline)) {
+      setValues(initial);
+      setBaseline(initial);
+    }
+  }
   const [estimate, setEstimate] = useState(estimateIn);
   const [touched, setTouched] = useState<Partial<Record<FieldName, true>>>({});
   const [submitted, setSubmitted] = useState(false);

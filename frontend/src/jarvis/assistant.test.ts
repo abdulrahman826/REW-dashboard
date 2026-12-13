@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError, NetworkError, type Params } from '../api/client';
 import type { InventoryItemOut } from '../api/inventoryTypes';
 import type { CustomerListItem } from '../api/types';
-import { customerDetail, customerItem, dueItem, job, reportSummary } from '../test/fixtures';
+import { customerDetail, customerItem, dueItem, job, reference, reportSummary } from '../test/fixtures';
 import { choose, respond, type Get, type Pending, type Turn } from './assistant';
 
 const TODAY = '2026-12-13';
@@ -119,7 +119,7 @@ describe('choosing a customer', () => {
   it('a button carries its own customer and question', async () => {
     const { get } = server(routes);
     const first = await ask('Ahmed balance', get);
-    const t = await choose(first.reply.choices![1]!, get);
+    const t = await choose(first.reply.choices![1]!);
     expect(t.reply.text).toContain('Ahmed Khan');
   });
 
@@ -128,7 +128,7 @@ describe('choosing a customer', () => {
     const first = await ask('Ahmad balance', get);
     expect((await ask('haan', get, first.pending)).reply.text).toContain('owes ₹1,500');
     const no = await ask('no', get, first.pending);
-    expect(no.reply.text).toBe('Okay, nothing looked up.');
+    expect(no.reply.text).toBe('Okay, nothing was looked up or saved.');
     expect(no.pending).toBeNull();
   });
 });
@@ -341,14 +341,190 @@ describe('stock', () => {
   });
 });
 
+describe('recording a payment', () => {
+  const routes = {
+    '/customers': list(ahmed, ravi),
+    '/customers/1': detail(ahmed),
+    '/reference': reference,
+  };
+  const card = async (text = 'Ahmed paid 500') => {
+    const { get, calls } = server(routes);
+    const post = vi.fn().mockResolvedValue({});
+    const first = await respond(text, null, get, TODAY, post);
+    const next = (say: string, pending = first.pending) => respond(say, pending, get, TODAY, post);
+    return { first, next, post, calls, get };
+  };
+
+  it('shows who and how much, and saves nothing yet', async () => {
+    const { first, post } = await card('Ahmed paid 500 cash');
+    expect(first.reply.tone).toBe('question');
+    expect(first.reply.text).toBe('Record ₹500 received from Ahmed (Old Town, 111)?');
+    expect(first.reply.details).toContain('Outstanding now: ₹1,500');
+    expect(first.reply.details).toContain('Paid by: Cash');
+    expect(first.reply.confirm).toBeDefined();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it.each(['confirm', 'Confirm karo', 'haan confirm'])('"%s" saves it once', async (word) => {
+    const { next, post } = await card();
+    const saved = await next(word);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith(
+      '/payments',
+      { customer_id: 1, amount_rupees: 500, note: 'Recorded with JARVIS' },
+      expect.any(String),
+    );
+    expect(saved.reply.text).toBe('Recorded ₹500 received from Ahmed (Old Town, 111).');
+    expect(saved.saved).toBe(true);
+    expect(saved.pending).toBeNull();
+  });
+
+  it('a plain "yes" is not enough for money', async () => {
+    const { first, next, post } = await card();
+    const t = await next('yes');
+    expect(t.reply.text).toBe('To save it, say “confirm” or press Confirm.');
+    expect(t.pending?.action).toBe(first.pending?.action);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it.each(['no', 'cancel', 'rehne do'])('"%s" drops it', async (word) => {
+    const { next, post } = await card();
+    const t = await next(word);
+    expect(t.reply.text).toBe('Cancelled. Nothing was saved.');
+    expect(t.pending).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('any other message drops it, and a later "confirm" saves nothing', async () => {
+    const { next, post } = await card();
+    const other = await next('Who is Ravi Traders, show details of nobody');
+    expect(other.reply.details).toContain('The change waiting for confirmation was not saved.');
+    const late = await next('confirm', other.pending);
+    expect(late.reply.text).toBe('There is nothing waiting to be saved.');
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('asks which customer before showing the card', async () => {
+    const { get } = server({ '/customers': list(ahmed, ahmedKhan), '/customers/2': detail(ahmedKhan) });
+    const first = await ask('Ahmed paid 500', get);
+    expect(first.reply.choices).toHaveLength(2);
+    expect(first.reply.confirm).toBeUndefined();
+    const picked = await ask('2', get, first.pending);
+    expect(picked.reply.text).toBe('Record ₹500 received from Ahmed Khan (Bus Stand)?');
+  });
+
+  it('keeps the same key when it cannot tell whether it was saved', async () => {
+    const { get } = server(routes);
+    const post = vi.fn().mockRejectedValueOnce(new NetworkError(true)).mockResolvedValueOnce({});
+    const first = await respond('Ahmed paid 500', null, get, TODAY, post);
+    const lost = await respond('confirm', first.pending, get, TODAY, post);
+    expect(lost.reply.text).toContain('will not be recorded twice');
+    const again = await respond('confirm', lost.pending, get, TODAY, post);
+    expect(again.saved).toBe(true);
+    expect(post.mock.calls[0]![2]).toBe(post.mock.calls[1]![2]);
+  });
+
+  it.each([
+    [new ApiError(422, 'amount too large'), 'Nothing was saved. amount too large'],
+    [new ApiError(403, 'not allowed'), 'Nothing was saved. Your account is not allowed to do that.'],
+  ])('says nothing was saved when the server refuses: %s', async (error, message) => {
+    const { get } = server(routes);
+    const post = vi.fn().mockRejectedValue(error);
+    const first = await respond('Ahmed paid 500', null, get, TODAY, post);
+    const t = await respond('confirm', first.pending, get, TODAY, post);
+    expect(t.reply.text).toBe(message);
+    expect(t.pending).toBeNull();
+  });
+
+  it('puts it against the named order only if it is that customer’s', async () => {
+    const mine = job({ customer_id: 1 });
+    const { get } = server({ ...routes, '/jobs': { items: [mine], total: 1 } });
+    const post = vi.fn().mockResolvedValue({});
+    const first = await respond('Ahmed paid 500 for order 12', null, get, TODAY, post);
+    await respond('confirm', first.pending, get, TODAY, post);
+    expect(post.mock.calls[0]![1]).toMatchObject({ job_id: 5 });
+
+    const other = server({ ...routes, '/jobs': { items: [job({ customer_id: 99 })], total: 1 } });
+    const t = await ask('Ahmed paid 500 for order 12', other.get);
+    expect(t.reply.text).toContain('is not one of Ahmed’s orders');
+    expect(t.reply.confirm).toBeUndefined();
+  });
+});
+
+describe('changing stock', () => {
+  const sheet = (over: Partial<InventoryItemOut>): InventoryItemOut => ({
+    id: 1,
+    label: 'MS 2 mm 96 x 48 in',
+    material_id: 1,
+    material: 'MS',
+    thickness_mm: 2,
+    length_in: 96,
+    width_in: 48,
+    kind: 'sheet',
+    on_hand: 7,
+    min_stock_qty: null,
+    low: false,
+    active: true,
+    ...over,
+  });
+  const items = [sheet({}), sheet({ id: 2, label: 'MS 3 mm 96 x 48 in', thickness_mm: 3 })];
+  const stock = () => server({ '/inventory/items': { items, total: 2 } });
+
+  it('asks which item when more than one fits', async () => {
+    const t = await ask('add 5 sheets MS to stock', stock().get);
+    expect(t.reply.text).toBe('Which item?');
+    expect(t.reply.choices?.map((c) => c.label)).toEqual([
+      'MS 2 mm 96 x 48 in (now 7)',
+      'MS 3 mm 96 x 48 in (now 7)',
+    ]);
+  });
+
+  it('confirms, then sends a correction', async () => {
+    const { get } = stock();
+    const post = vi.fn().mockResolvedValue({});
+    const first = await respond('remove 2 sheets 2 mm MS', null, get, TODAY, post);
+    expect(first.reply.text).toBe('Remove 2 sheets from MS 2 mm 96 x 48 in?');
+    expect(post).not.toHaveBeenCalled();
+    const t = await respond('confirm', first.pending, get, TODAY, post);
+    expect(post).toHaveBeenCalledWith(
+      '/inventory/adjustments',
+      { item_id: 1, kind: 'minus', qty: 2, reason: 'Adjusted with JARVIS' },
+      expect.any(String),
+    );
+    expect(t.reply.text).toBe('Removed 2 sheets from MS 2 mm 96 x 48 in.');
+  });
+});
+
+describe('a new order', () => {
+  it('opens the order form for the confirmed customer and writes nothing', async () => {
+    const { get } = server({ '/customers': list(ahmed) });
+    const post = vi.fn();
+    const t = await respond('new order for Ahmed', null, get, TODAY, post);
+    expect(t.reply.link).toEqual({ to: '/orders/new?customer=Ahmed', label: 'Open the order form' });
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('asks which customer first', async () => {
+    const { get } = server({ '/customers': list(ahmed, ahmedKhan) });
+    const t = await ask('new order for Ahmed', get);
+    expect(t.reply.choices).toHaveLength(2);
+    expect(t.reply.link).toBeUndefined();
+  });
+
+  it('offers a blank form when there is no such customer', async () => {
+    const { get } = server({ '/customers': list(ahmed) });
+    const t = await ask('new order for Zubair', get);
+    expect(t.reply.text).toBe('No customer matches "zubair".');
+    expect(t.reply.link?.to).toBe('/orders/new');
+  });
+});
+
 describe('what it will not do', () => {
   it.each([
-    'create an order for Ahmed',
-    'record that we received 5000 from Ahmed',
     'mark order 128 as completed',
     'cancel order 128',
     'delete customer Ahmed',
-    'add 5 sheets to stock',
+    'refund 500 to Ahmed',
   ])('refuses "%s" without calling the server', async (text) => {
     const get = vi.fn();
     const t = await ask(text, get as unknown as Get);

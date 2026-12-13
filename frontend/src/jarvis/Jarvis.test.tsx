@@ -40,7 +40,7 @@ describe('the JARVIS panel', () => {
   it('opens from the header with the text box focused, and closes back to the button', async () => {
     const { panel } = await open();
     expect(screen.getByRole('textbox', { name: 'Ask JARVIS' })).toHaveFocus();
-    expect(panel).toHaveTextContent('cannot change anything');
+    expect(panel).toHaveTextContent('Nothing is saved until you confirm it.');
     await userEvent.click(within(panel).getByRole('button', { name: 'Close JARVIS' }));
     expect(screen.queryByRole('complementary', { name: 'JARVIS' })).toBeNull();
     expect(screen.getByRole('button', { name: 'JARVIS' })).toHaveFocus();
@@ -107,8 +107,41 @@ describe('the JARVIS panel', () => {
   it('works for an assistant account and shows a refusal for changes', async () => {
     const { panel, calls } = await open(base('assistant'));
     const before = calls.length;
-    await say('create an order for Ahmed');
-    expect(await within(panel).findByText(/I can only look things up/)).toBeInTheDocument();
+    await say('delete customer Ahmed');
+    expect(await within(panel).findByText(/I can’t do that one/)).toBeInTheDocument();
     expect(calls).toHaveLength(before);
+  });
+
+  const paying = () => ({
+    ...base(),
+    'GET /customers': { body: { items: [ahmedKhan], total: 1 } },
+    'POST /payments': { status: 201, body: { payments: [], credit_created_paise: 0 } },
+  });
+  const posts = (calls: { key: string }[]) => calls.filter((c) => c.key === 'POST /payments');
+
+  it('saves a payment only when Confirm is pressed, once', async () => {
+    const { panel, calls } = await open(paying());
+    await say('Ahmed Khan paid 500');
+    const confirm = await within(panel).findByRole('button', { name: 'Confirm' });
+    expect(posts(calls)).toHaveLength(0);
+
+    await userEvent.click(confirm);
+    expect(
+      await within(panel).findByText('Recorded ₹500 received from Ahmed Khan (Bus Stand).'),
+    ).toBeInTheDocument();
+    expect(posts(calls)).toHaveLength(1);
+    const sent = calls.find((c) => c.key === 'POST /payments')!.init!;
+    expect(JSON.parse(sent.body as string)).toMatchObject({ customer_id: 2, amount_rupees: 500 });
+    expect((sent.headers as Record<string, string>)['Idempotency-Key']).toBeTruthy();
+    expect(within(panel).queryByRole('button', { name: 'Confirm' })).toBeNull();
+  });
+
+  it('the Cancel button saves nothing and removes both buttons', async () => {
+    const { panel, calls } = await open(paying());
+    await say('Ahmed Khan paid 500');
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Cancel' }));
+    expect(await within(panel).findByText('Cancelled. Nothing was saved.')).toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Confirm' })).toBeNull();
+    expect(posts(calls)).toHaveLength(0);
   });
 });
