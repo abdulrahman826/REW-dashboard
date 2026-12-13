@@ -41,6 +41,9 @@ describe('how speech recognition writes English', () => {
     ['stock se do sheet nikalo', { kind: 'stockChange', direction: 'minus', qty: 2 }],
     ['पांच शीट स्टॉक में जोड़ो', { kind: 'stockChange', qty: 5 }],
     ['Ahmed paid five hundred rupees', { kind: 'unknown' }],
+    // English heard while set to Hindi
+    ["Mohamed Rafiq payed 500 rupi's cash.", { kind: 'payment', name: 'mohamed rafiq', amount: 500 }],
+    ['Rupi paid 500', { kind: 'payment', name: 'rupi', amount: 500 }],
   ])('%s', (said, intent) => {
     expect(parseCommand(said)).toMatchObject(intent);
   });

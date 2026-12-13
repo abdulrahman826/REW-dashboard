@@ -98,11 +98,11 @@ function isCommandToChange(s: string): boolean {
 }
 
 // ---------- the three changes JARVIS can prepare; each still needs a confirmation (./assistant) ----------
-const AMOUNT = '(?:₹ ?)?(?<amount>\\d+)(?: (?:rupees|rupee|rupaye|rupay|rs|inr))?';
+const AMOUNT = '(?:₹ ?)?(?<amount>\\d+)(?: (?:rupees|rupee|rupaye|rupay|rupi|rs|inr))?';
 const WHO = '(?<name>.+?)';
 /** Money coming IN only, as whole sentences: who paid and who was paid must never be a guess. */
 const RECEIVED = [
-  `${WHO} (?:has )?(?:paid|gave)(?: us)? ${AMOUNT}`,
+  `${WHO} (?:has )?(?:paid|payed|gave)(?: us)? ${AMOUNT}`,
   `${WHO} ne ${AMOUNT} (?:diye|diya|de diye|de diya|jama kiye|jama kiya|jama karaye)(?: hai| hain)?`,
   `${WHO} se ${AMOUNT} (?:mila|mile|mil gaya|mil gaye|liya|liye|le liya|le liye|aaya|aaye|aya)(?: hai| hain)?`,
   `${AMOUNT} (?:mila|mile) ${WHO} se`,

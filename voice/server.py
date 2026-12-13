@@ -13,6 +13,7 @@ import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 PORT = 8765
 DASHBOARD = ["http://127.0.0.1:8000", "http://localhost:8000"]
@@ -45,9 +46,10 @@ def load(model_dir):
 
     model = WhisperModel(str(model_dir), device="cpu", compute_type="int8", local_files_only=True)
 
-    def transcribe(data):
+    def transcribe(data, language=None):
         audio = decode(data)
-        language = language_of(model.detect_language(audio)[2])
+        # working the language out costs about as long again as writing the sentence down
+        language = language or language_of(model.detect_language(audio)[2])
         segments, _ = model.transcribe(
             audio, language=language, vad_filter=True, condition_on_previous_text=False, hotwords="Jarvis"
         )
@@ -98,15 +100,17 @@ def make_server(transcribe, origins, port=PORT):
             data = self.rfile.read(length) if length <= MAX_BYTES + 1 else b""
             if not self.allowed():
                 return self.reply(403)
-            if self.path != "/transcribe":
+            url = urlsplit(self.path)
+            if url.path != "/transcribe":
                 return self.reply(404)
             if not self.headers.get("Content-Type", "").startswith("audio/"):
                 return self.reply(415)
             if not 0 < length <= MAX_BYTES:
                 return self.reply(413)
             try:
+                asked = parse_qs(url.query).get("language", [""])[0]
                 with one_at_a_time:
-                    text = transcribe(data)
+                    text = transcribe(data, asked if asked in ("en", "hi") else None)
             except Exception as error:  # whatever the decoder or model raises, the page gets a plain answer
                 print(f"could not transcribe: {type(error).__name__}: {error}")
                 return self.reply(400, {"error": "Could not read that audio."})

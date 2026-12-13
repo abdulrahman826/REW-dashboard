@@ -15,11 +15,13 @@ PAGE = "http://127.0.0.1:8000"
 class ServiceTest(unittest.TestCase):
     def setUp(self):
         self.heard = []
+        self.languages = []
 
-        def transcribe(data):
+        def transcribe(data, language=None):
             if data == b"broken":
                 raise ValueError("not audio")
             self.heard.append(data)
+            self.languages.append(language)
             return "Ahmed paid 500"
 
         self.server = make_server(transcribe, [PAGE], port=0)
@@ -46,6 +48,12 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual((status, body), (200, {"text": "Ahmed paid 500"}))
         self.assertEqual(headers["Access-Control-Allow-Origin"], PAGE)
         self.assertEqual(self.heard, [b"abc"])
+
+    def test_skips_working_out_the_language_when_told_it(self):
+        self.assertEqual(self.ask(path="/transcribe?language=hi")[0], 200)
+        self.ask()
+        self.ask(path="/transcribe?language=fr")  # not one the dashboard can read: work it out instead
+        self.assertEqual(self.languages, ["hi", None, None])
 
     def test_answers_no_other_web_page(self):
         for origin in ("http://evil.example", "http://127.0.0.1:9999", None):

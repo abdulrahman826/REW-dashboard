@@ -27,6 +27,7 @@ another address add `--origin <address>`. Browsers allow the microphone only on 
 ## Using it
 
 - **Speak**, talk, **Stop**.
+- **I speak**: choosing English, or Hindi or Urdu, roughly halves the wait. "Either" works it out each time.
 - Hands-free: start each sentence with "Hey Jarvis". Only "confirm" and "cancel" work without it, for half a minute
   after JARVIS asks.
 - Nothing is saved until you confirm.

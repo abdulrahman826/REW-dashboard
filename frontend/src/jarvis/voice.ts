@@ -14,8 +14,11 @@ export async function voiceReady(): Promise<boolean> {
   }
 }
 
-export async function transcribe(clip: Blob): Promise<string> {
-  const response = await fetch(`${SERVICE}/transcribe`, {
+/** '' lets the program work the language out, which takes about twice as long. */
+export type Language = '' | 'en' | 'hi';
+
+export async function transcribe(clip: Blob, language: Language): Promise<string> {
+  const response = await fetch(`${SERVICE}/transcribe${language ? `?language=${language}` : ''}`, {
     method: 'POST',
     headers: { 'Content-Type': clip.type || 'audio/webm' },
     body: clip,

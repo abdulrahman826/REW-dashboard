@@ -103,6 +103,7 @@ describe('talking to JARVIS', () => {
     vi.unstubAllGlobals();
     vi.clearAllMocks();
     vi.restoreAllMocks();
+    localStorage.clear();
     Reflect.deleteProperty(navigator, 'mediaDevices');
   });
 
@@ -127,6 +128,18 @@ describe('talking to JARVIS', () => {
     expect(await within(panel()).findByText(/Ask about customers, balances, credit/)).toBeInTheDocument();
     const sent = calls.find((c) => c.key === 'POST http://127.0.0.1:8765/transcribe')!.init!;
     expect(sent.credentials).toBe('omit');
+    expect(calls.find((c) => c.init === sent)!.url).toBe('http://127.0.0.1:8765/transcribe');
+  });
+
+  it('tells the voice program which language to expect, and remembers it', async () => {
+    const { panel, calls } = await open();
+    const choice = await within(panel()).findByRole('combobox', { name: 'I speak' });
+    await userEvent.selectOptions(choice, 'Hindi or Urdu');
+    await userEvent.click(within(panel()).getByRole('button', { name: 'Speak' }));
+    await say('help');
+    const sent = calls.find((c) => c.key === 'POST http://127.0.0.1:8765/transcribe')!;
+    expect(sent.url).toBe('http://127.0.0.1:8765/transcribe?language=hi');
+    expect(localStorage.getItem('jarvis.language')).toBe('hi');
   });
 
   it('says how to turn voice on when the voice program is not running', async () => {

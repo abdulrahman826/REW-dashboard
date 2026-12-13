@@ -1333,6 +1333,7 @@ kbd {
   display: flex;
   flex-direction: column;
   width: min(400px, 100vw);
+  overflow-y: auto; /* on a short screen the controls below the conversation stay reachable */
   border-left: 1px solid var(--border);
   background: var(--surface);
   box-shadow: -8px 0 24px rgb(0 0 0 / 0.08);
@@ -1353,6 +1354,7 @@ kbd {
 }
 .jarvis-body {
   flex: 1;
+  min-height: 10rem;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--space-4);
@@ -1424,6 +1426,7 @@ kbd {
 }
 .jarvis-aloud {
   display: flex;
+  white-space: nowrap;
   align-items: center;
   gap: var(--space-2);
   min-height: 44px;

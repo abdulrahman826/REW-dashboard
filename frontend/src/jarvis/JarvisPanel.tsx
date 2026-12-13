@@ -22,7 +22,7 @@ import {
 } from './assistant';
 import { calledByName, normalize } from './parse';
 import { hush, localVoice, speak } from './speech';
-import { canRecord, listen, record, transcribe, voiceReady } from './voice';
+import { canRecord, listen, record, transcribe, voiceReady, type Language } from './voice';
 
 type Line = { said: string } | { reply: Reply };
 
@@ -43,6 +43,10 @@ export function Jarvis() {
   const [recording, setRecording] = useState(false);
   const [handsFree, setHandsFree] = useState(false);
   const [hearing, setHearing] = useState(false);
+  const [language, setLanguage] = useState<Language>(() => {
+    const saved = localStorage.getItem('jarvis.language');
+    return saved === 'en' || saved === 'hi' ? saved : '';
+  });
   const stopRecording = useRef<((keep?: boolean) => void) | null>(null);
   const stopListening = useRef<(() => void) | null>(null);
   const gone = useRef(false);
@@ -114,7 +118,7 @@ export function Jarvis() {
     setHearing(true);
     let said: string;
     try {
-      said = await transcribe(clip);
+      said = await transcribe(clip, language);
     } catch {
       if (byItself) void switchListening(false);
       setService(false);
@@ -320,14 +324,31 @@ export function Jarvis() {
       </form>
       <p className="hint jarvis-note">Nothing is saved until you confirm it.</p>
       {service ? (
-        <label className="jarvis-aloud">
-          <input
-            type="checkbox"
-            checked={handsFree}
-            onChange={(e) => void switchListening(e.target.checked)}
-          />
-          Listen for “Hey Jarvis”
-        </label>
+        <>
+          <label className="jarvis-aloud">
+            I speak
+            <select
+              className="control"
+              value={language}
+              onChange={(e) => {
+                setLanguage(e.target.value as Language);
+                localStorage.setItem('jarvis.language', e.target.value);
+              }}
+            >
+              <option value="">Either (slower)</option>
+              <option value="en">English</option>
+              <option value="hi">Hindi or Urdu</option>
+            </select>
+          </label>
+          <label className="jarvis-aloud">
+            <input
+              type="checkbox"
+              checked={handsFree}
+              onChange={(e) => void switchListening(e.target.checked)}
+            />
+            Listen for “Hey Jarvis”
+          </label>
+        </>
       ) : service === false ? (
         <p className="hint jarvis-note">
           To talk to JARVIS, start the JARVIS voice program on this computer.
