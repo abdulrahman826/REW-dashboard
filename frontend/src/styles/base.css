@@ -1315,6 +1315,11 @@ kbd {
 .jarvis-dot.busy {
   animation: jarvis-pulse 1s ease-in-out infinite alternate;
 }
+/* the microphone is on: a ring, so it does not rely on colour or movement */
+.jarvis-dot.live {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 @keyframes jarvis-pulse {
   to {
     opacity: 0.25;

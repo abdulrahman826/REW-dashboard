@@ -3,9 +3,13 @@
  * It only names what was asked; it can neither read nor write data. A later speech service feeds transcripts here
  * through `respond` in ./assistant, the same way the text box does.
  *
- * ponytail: keyword rules with a known ceiling: Devanagari and Urdu script, and free phrasing, come out as
- * `unknown`. A small local model could map those onto the same Intent type later.
+ * Hindi script is turned into English letters first (./romanize).
+ *
+ * ponytail: keyword rules with a known ceiling: Urdu script and free phrasing come out as `unknown`. A small
+ * local model could map those onto the same Intent type later.
  */
+
+import { romanize } from './romanize';
 
 export type Stage = 'pending' | 'in_progress' | 'completed' | 'cancelled';
 export type CustomerQuestion = 'balance' | 'credit' | 'customer' | 'customerOrders';
@@ -35,13 +39,13 @@ export type Intent =
 
 /** Lower case, no punctuation, "Ahmed's" -> "ahmed", "2mm" -> "2 mm". Customer names are compared this way too. */
 export function normalize(text: string): string {
-  return text
+  return romanize(text)
     .toLowerCase()
     .replace(/[’']s\b/g, ' ')
     .replace(/\bm\.\s?s\.?/g, 'ms ')
     .replace(/\bs\.\s?s\.?/g, 'ss ')
     .replace(/(\d),(?=\d)/g, '$1')
-    .replace(/(\d)\s*mm\b/g, '$1 mm')
+    .replace(/(\d)\s*(?:mm|millimet(?:re|er)s?)\b/g, '$1 mm')
     .replace(/[^\p{L}\p{M}\p{N}.#₹ ]+/gu, ' ')
     .replace(/(?<!\d)\.|\.(?!\d)/g, ' ')
     .replace(/\s+/g, ' ')
@@ -49,6 +53,11 @@ export function normalize(text: string): string {
 }
 
 const words = (list: string) => new Set(list.split(' '));
+
+/** "Hey Jarvis" at the start of a sentence, as speech recognition spells it. */
+const NAME = /^(?:(?:hey|hi|he|hay|a|ok|okay) )?(?:jarvis|jarves|jarvus|jervis|javis|jaarvis)\b ?/;
+export const calledByName = (said: string) => NAME.test(said);
+export const withoutName = (said: string) => said.replace(NAME, '');
 
 /** Words around a name that are not part of it. Trimmed from both ENDS only, so "Khan and Sons" survives. */
 const FILLER = words(
@@ -152,7 +161,27 @@ const MOVE_WORDS = words(
     'hatao hata kam kar karo by se',
 );
 
-function stockChange(s: string): Intent | null {
+/** A count of sheets as it is said. Sheets only: an amount of money must arrive in figures. */
+const SPOKEN_COUNTS: [number, string][] = [
+  [1, 'one|ek'],
+  [2, 'two|do'],
+  [3, 'three|teen'],
+  [4, 'four|char|chaar'],
+  [5, 'five|paanch|panch|paanchn'],
+  [6, 'six|chhah|che'],
+  [7, 'seven|saat'],
+  [8, 'eight|aath'],
+  [9, 'nine|nau'],
+  [10, 'ten|das'],
+];
+const inFigures = (s: string) =>
+  SPOKEN_COUNTS.reduce(
+    (text, [figure, said]) => text.replace(new RegExp(`\\b(?:${said})(?= sheets?\\b)`, 'g'), String(figure)),
+    s,
+  );
+
+function stockChange(said: string): Intent | null {
+  const s = inFigures(said);
   if (!/\b(sheets?|stock|inventory)\b/.test(s) || /\b(orders?|customers?|payments?|item|delete)\b/.test(s))
     return null;
   const direction = ADD.test(s) ? 'plus' : TAKE.test(s) ? 'minus' : null;
@@ -216,9 +245,9 @@ function nameIn(s: string): string {
  * The one profit figure there is to give: today or this month, for the whole shop. Any other word (a customer, an
  * order, last month, net) means a different question, which must not be answered with this number.
  */
-const PROFIT_WORD = /\b(profit|margin|munafa|munaafa|faida|fayda|kamai|kamaya)\b/;
+const PROFIT_WORD = /\b(profit|prophet|margin|munafa|munaafa|faida|fayda|kamai|kamaya)\b/;
 const PROFIT_PHRASE = words(
-  'profit margin munafa munaafa faida fayda kamai kamaya this month mahine mahina is iss made make we did earn ' +
+  'profit prophet margin munafa munaafa faida fayda kamai kamaya this month mahine mahina is iss made make we did earn ' +
     'earned hua hui our shop so far total',
 );
 function profitIntent(s: string): Intent {
@@ -234,7 +263,7 @@ function customerIntent(kind: CustomerQuestion, name: string): Intent {
 }
 
 export function parseCommand(text: string): Intent {
-  const s = normalize(text).replace(/^(hey |ok |okay )?jarvis\b ?/, '');
+  const s = withoutName(normalize(text));
   if (s === '' || /^(help|what can you do|commands|madad|hi|hello|namaste|salam)$/.test(s))
     return { kind: 'help' };
   if (FIGURE_IN_WORDS.test(s) && MONEY_WORDS.test(s)) {

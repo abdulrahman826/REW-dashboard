@@ -25,6 +25,7 @@ import { perform, type Action, type Post } from './actions';
 import {
   normalize,
   parseCommand,
+  withoutName,
   type CustomerQuestion,
   type Intent,
   type PayMode,
@@ -640,6 +641,9 @@ const CONFIRM = /^(?:(?:yes|haan|han|ji|ok|okay|pakka) )?confirm(?: (?:it|karo|k
 const NO = /^(no|nahi|nahin|none|cancel|cancel it|never mind|rehne do|mat karo)$/;
 const YES = /^(yes|y|haan|han|ha|ji|ji haan|ok|okay)$/;
 
+/** A plain "confirm" or "cancel": hands-free takes these without "Hey Jarvis" while a change waits. */
+export const answersConfirmation = (said: string) => CONFIRM.test(said) || NO.test(said);
+
 /** While a change waits, only "confirm" saves it; a plain yes asks again; anything else drops it. */
 async function confirming(
   said: string,
@@ -669,7 +673,7 @@ export function respond(
   today: string = todayISO(),
   post?: Post,
 ): Promise<Turn> {
-  const said = normalize(text);
+  const said = withoutName(normalize(text));
   if (pending?.action) return confirming(said, text, pending.action, get, today, post);
   if (CONFIRM.test(said)) return Promise.resolve(answer('There is nothing waiting to be saved.'));
   let intent = parseCommand(text);

@@ -1,0 +1,2 @@
+# The voice program only. It has its own environment, apart from the dashboard's.
+faster-whisper==1.2.1

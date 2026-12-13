@@ -10,8 +10,19 @@ import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { Spinner } from '../components/Spinner';
 import type { Post } from './actions';
-import { choose, EXAMPLES, respond, type Get, type Pending, type Reply, type Turn } from './assistant';
+import {
+  answersConfirmation,
+  choose,
+  EXAMPLES,
+  respond,
+  type Get,
+  type Pending,
+  type Reply,
+  type Turn,
+} from './assistant';
+import { calledByName, normalize } from './parse';
 import { hush, localVoice, speak } from './speech';
+import { canRecord, listen, record, transcribe, voiceReady } from './voice';
 
 type Line = { said: string } | { reply: Reply };
 
@@ -27,6 +38,17 @@ export function Jarvis() {
   const [hasVoice, setHasVoice] = useState(() => localVoice() !== null);
   // off until asked for: replies carry customers' balances
   const [aloud, setAloud] = useState(() => localStorage.getItem('jarvis.speak') === 'on');
+  // speaking to it: whether the voice program answers, and what the microphone is doing
+  const [service, setService] = useState<boolean | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [handsFree, setHandsFree] = useState(false);
+  const [hearing, setHearing] = useState(false);
+  const stopRecording = useRef<((keep?: boolean) => void) | null>(null);
+  const stopListening = useRef<(() => void) | null>(null);
+  const gone = useRef(false);
+  const askedAt = useRef(0);
+  const deaf = useRef(false);
+  const onClip = useRef<(clip: Blob, byItself: boolean) => void>(() => {});
   const queryClient = useQueryClient();
   const toggle = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -45,6 +67,19 @@ export function Jarvis() {
   useEffect(() => {
     if (open) input.current?.focus();
   }, [open]);
+  // asked again on each opening until the program answers, so starting it later needs no reload
+  useEffect(() => {
+    if (open && !service && canRecord()) void voiceReady().then(setService);
+  }, [open, service]);
+  // the microphone never outlives the login
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      stopRecording.current?.(false);
+      stopListening.current?.();
+    };
+  }, []);
   useEffect(() => {
     log.current?.lastElementChild?.scrollIntoView?.({ block: 'nearest' });
   }, [lines, open]);
@@ -56,6 +91,7 @@ export function Jarvis() {
     const turn = await work(); // never throws: a failure comes back as a reply
     setLines((l) => [...l, { reply: turn.reply }]);
     setPending(turn.pending);
+    askedAt.current = Date.now();
     if (aloud) speak(turn.reply.confirm ? `${turn.reply.text} Say confirm to save.` : turn.reply.text);
     setBusy(false);
     if (turn.saved) void queryClient.invalidateQueries(); // the screens behind show the old figures
@@ -68,7 +104,91 @@ export function Jarvis() {
     void run(trimmed, () => respond(trimmed, pending, get, undefined, post));
   }
 
+  function problem(message: string) {
+    setLines((l) => [...l, { reply: { tone: 'error', text: message } }]);
+    setOpen(true);
+  }
+
+  async function heard(clip: Blob, byItself: boolean) {
+    const spokenAt = Date.now(); // writing it down takes seconds, which must not count against the speaker
+    setHearing(true);
+    let said: string;
+    try {
+      said = await transcribe(clip);
+    } catch {
+      if (byItself) void switchListening(false);
+      setService(false);
+      problem('The voice program did not answer. Check that it is running, or type instead.');
+      return;
+    } finally {
+      setHearing(false);
+    }
+    if (gone.current) return;
+    if (!byItself) {
+      if (said) send(said);
+      else problem('I didn’t hear anything. Press Speak and try again.');
+      return;
+    }
+    // hands-free hears the whole room: only what calls it, or answers the card on screen just now, is taken
+    const words = normalize(said);
+    const answering = open && pending?.action && spokenAt - askedAt.current < 30_000;
+    if (calledByName(words) || (answering && answersConfirmation(words))) {
+      setOpen(true);
+      send(said);
+    }
+  }
+  // the recorder calls back later, so it must reach the handler of the latest render
+  useEffect(() => {
+    onClip.current = (clip, byItself) => void heard(clip, byItself);
+    deaf.current = busy || hearing;
+  });
+
+  const BLOCKED = 'The microphone is blocked. Allow it for this page from the browser’s address bar.';
+
+  async function toggleRecording() {
+    if (stopRecording.current) {
+      stopRecording.current();
+      stopRecording.current = null;
+      setRecording(false);
+      return;
+    }
+    hush(); // do not record JARVIS talking
+    try {
+      const stop = await record((clip) => {
+        stopRecording.current = null;
+        setRecording(false);
+        onClip.current(clip, false);
+      });
+      if (gone.current) return stop(false);
+      stopRecording.current = stop;
+      setRecording(true);
+    } catch {
+      problem(BLOCKED);
+    }
+  }
+
+  async function switchListening(on: boolean) {
+    stopListening.current?.();
+    stopListening.current = null;
+    setHandsFree(on);
+    if (!on) return;
+    try {
+      const stop = await listen(
+        (clip) => onClip.current(clip, true),
+        () => deaf.current || Boolean(window.speechSynthesis?.speaking),
+      );
+      if (gone.current) return stop();
+      stopListening.current = stop;
+    } catch {
+      setHandsFree(false);
+      problem(BLOCKED);
+    }
+  }
+
   function close() {
+    stopRecording.current?.(false);
+    stopRecording.current = null;
+    setRecording(false);
     hush();
     setOpen(false);
     toggle.current?.focus();
@@ -164,6 +284,7 @@ export function Jarvis() {
           </ul>
         </div>
         {busy ? <Spinner label="Looking it up" /> : null}
+        {hearing ? <Spinner label="Listening to what you said" /> : null}
       </div>
       <form
         className="jarvis-form"
@@ -185,8 +306,38 @@ export function Jarvis() {
         <button type="submit" className="btn btn-primary" disabled={busy}>
           Send
         </button>
+        {service ? (
+          <button
+            type="button"
+            className="btn"
+            aria-pressed={recording}
+            disabled={!recording && (busy || hearing || handsFree)}
+            onClick={() => void toggleRecording()}
+          >
+            {recording ? 'Stop' : 'Speak'}
+          </button>
+        ) : null}
       </form>
       <p className="hint jarvis-note">Nothing is saved until you confirm it.</p>
+      {service ? (
+        <label className="jarvis-aloud">
+          <input
+            type="checkbox"
+            checked={handsFree}
+            onChange={(e) => void switchListening(e.target.checked)}
+          />
+          Listen for “Hey Jarvis”
+        </label>
+      ) : service === false ? (
+        <p className="hint jarvis-note">
+          To talk to JARVIS, start the JARVIS voice program on this computer.
+        </p>
+      ) : null}
+      {handsFree ? (
+        <p className="hint jarvis-note">
+          Start each sentence with “Hey Jarvis”. “Confirm” and “cancel” also work on their own.
+        </p>
+      ) : null}
       {hasVoice ? (
         <label className="jarvis-aloud">
           <input
@@ -213,8 +364,12 @@ export function Jarvis() {
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        <span className={`jarvis-dot${busy ? ' busy' : ''}`} aria-hidden="true" />
+        <span
+          className={`jarvis-dot${busy ? ' busy' : ''}${recording || handsFree ? ' live' : ''}`}
+          aria-hidden="true"
+        />
         JARVIS
+        {recording || handsFree ? <span className="sr-only"> (microphone on)</span> : null}
       </button>
       {open ? createPortal(panel, document.body) : null}
     </>
