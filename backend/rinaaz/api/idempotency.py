@@ -11,6 +11,7 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from rinaaz.models import IdempotencyKey, User
+from rinaaz.payments import _write_lock
 
 TTL_SECONDS = 24 * 3600
 
@@ -27,6 +28,7 @@ def run_idempotent(request: Request, s: Session, user: User, body, run, status: 
     now = request.app.state.clock()
     route = f"{request.method} {request.url.path}"
     digest = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+    _write_lock(s)      # the same save arriving twice at one moment: the second waits here, then finds the first's reply
     row = s.get(IdempotencyKey, key)
     if row is not None and now - row.created_at > TTL_SECONDS:
         s.delete(row)
@@ -37,8 +39,6 @@ def run_idempotent(request: Request, s: Session, user: User, body, run, status: 
             raise HTTPException(422, "key reused with different request")
         return JSONResponse(json.loads(row.response_json), status_code=row.response_status,
                             headers={"Idempotency-Replayed": "true"})
-    # ponytail: two truly simultaneous first requests with one key race on the primary key (one gets a 500 and its
-    # retry replays); a per-key lock would only matter with several server processes.
     reply = jsonable_encoder(run())
     s.execute(delete(IdempotencyKey).where(IdempotencyKey.created_at < now - TTL_SECONDS))
     s.add(IdempotencyKey(key=key, user_id=user.id, method_path=route, request_hash=digest, response_status=status,

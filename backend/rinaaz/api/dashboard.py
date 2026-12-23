@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from rinaaz import finance, health, inventory as inv, jobcost, reports, services as svc
 from rinaaz.api.deps import DB, Me
 from rinaaz.api.serializers import job_out
-from rinaaz.models import Job, OffcutRecord, StockShortage, User
+from rinaaz.models import Job, OffcutRecord, User
 
 router = APIRouter()
 RECENT, TOP_DUES, WEEKS = 10, 5, 8
@@ -33,7 +33,7 @@ def build(s, user: User, today: date) -> dict:
     first = today.replace(day=1)
     statement, cash = finance.statement(s, first, tomorrow), finance.cash_flow(s, first, tomorrow)
     bal = finance.balances(s)
-    shorts = sum(1 for sh in s.scalars(select(StockShortage)) if jobcost.open_qty(s, sh) > 0)
+    shorts = len(jobcost.open_shortages(s))
     unweighed = sum(1 for o in s.scalars(select(OffcutRecord)) if jobcost.is_provisional(s, o))
     return {**out, "month": reports.summary(s, first, tomorrow),   # month to date
             "orders_by_status": {k: s.scalar(select(func.count()).select_from(Job).where(Job.deleted_at.is_(None), Job.status == k))

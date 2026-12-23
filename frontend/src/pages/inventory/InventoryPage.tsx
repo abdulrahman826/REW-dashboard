@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import {
   useInventoryItems,
   useLedger,
@@ -18,7 +18,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState, errorMessage } from '../../components/ErrorState';
 import { Money } from '../../components/Money';
-import { NumberField } from '../../components/NumberField';
+import { NumberField, focusUnreadableNumber } from '../../components/NumberField';
 import { PageHeader } from '../../components/PageHeader';
 import { Pagination } from '../../components/Pagination';
 import { Select } from '../../components/Select';
@@ -252,6 +252,7 @@ function OpeningTab() {
   const ledger = useLedger();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const section = useRef<HTMLElement>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const sessions = query.data?.items ?? [];
   const draft = sessions.find((x) => x.status === 'draft');
@@ -347,7 +348,7 @@ function OpeningTab() {
   const save = (done: string, after?: () => void) =>
     act(`/inventory/opening/${draft.id}/lines`, 'put', body, done, after);
   return (
-    <section className="card stack" aria-label="Opening stock">
+    <section ref={section} className="card stack" aria-label="Opening stock">
       <h2 className="section-title">Opening stock (draft)</h2>
       <p className="muted">
         Counted on {formatDate(draft.count_date)}. A line with no cost is kept as "cost not set" and is priced
@@ -420,7 +421,9 @@ function OpeningTab() {
           type="button"
           className="btn"
           disabled={ledger.isPending}
-          onClick={() => save('Draft saved', () => setRows(null))}
+          onClick={() => {
+            if (!focusUnreadableNumber(section.current)) save('Draft saved', () => setRows(null));
+          }}
         >
           Save draft
         </button>
@@ -428,7 +431,9 @@ function OpeningTab() {
           type="button"
           className="btn btn-primary"
           disabled={ledger.isPending || valid.length === 0}
-          onClick={() => setConfirming(true)}
+          onClick={() => {
+            if (!focusUnreadableNumber(section.current)) setConfirming(true);
+          }}
         >
           Finalize...
         </button>

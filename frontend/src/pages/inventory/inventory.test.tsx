@@ -169,6 +169,13 @@ describe('Inventory', () => {
     await user.click(await screen.findByRole('button', { name: 'Add a line' }));
     await user.selectOptions(await screen.findByLabelText('Item 1'), '1');
     await user.type(screen.getByLabelText('Sheets 1'), '4');
+    await user.type(screen.getByLabelText('Cost 1'), '1500/-');
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await user.click(screen.getByRole('button', { name: 'Finalize...' }));
+    // a cost that cannot be read is never saved as "cost not set"
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(calls.some((c) => c.key === 'PUT /inventory/opening/7/lines')).toBe(false);
+    await user.clear(screen.getByLabelText('Cost 1'));
     await user.type(screen.getByLabelText('Cost 1'), '1500.50');
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
     await waitFor(() =>

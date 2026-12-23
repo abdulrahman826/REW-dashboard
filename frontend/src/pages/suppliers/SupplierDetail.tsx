@@ -484,6 +484,7 @@ function AllocateDialog({
 }) {
   const toast = useToast();
   const ledger = useLedger();
+  const idem = useIdempotencyKey();
   const open = supplier.bills.filter((b) => !b.voided && b.outstanding_paise > 0);
   const [billId, setBillId] = useState(open[0] ? String(open[0].id) : '');
   const bill = open.find((b) => String(b.id) === billId);
@@ -504,13 +505,16 @@ function AllocateDialog({
     setSubmitted(true);
     setFormError(null);
     if (problem || !bill) return;
+    const body = { purchase_id: bill.id, amount_rupees: amount };
     ledger.mutate(
       {
         path: `/supplier-advances/${advanceId}/allocations`,
-        body: { purchase_id: bill.id, amount_rupees: amount },
+        body,
+        idempotencyKey: idem.keyFor(body),
       },
       {
         onSuccess: () => {
+          idem.reset();
           toast.success('Advance applied to the bill');
           onClose();
         },

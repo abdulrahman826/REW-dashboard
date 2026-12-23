@@ -13,6 +13,7 @@ from rinaaz.autobackup import AutoBackup
 from rinaaz.api import errors
 from rinaaz.api import (audit, auth, backups, customers, dashboard, estimates, exports, expenses, jobs, payments, reference,
                         reports, scrap, settings, static, suppliers, users, workers, inventory, jobmaterial, finance, attachments, system)
+from rinaaz.api.deps import UNREADABLE
 from rinaaz.config import ConfigError, sqlite_path
 from rinaaz.db import init_db, make_engine, make_session_factory
 from rinaaz.throttle import LoginThrottle
@@ -52,6 +53,12 @@ def create_app(database_url: str, secret_key: str, session_hours: int = 12, cloc
     app.state.throttle = throttle if throttle is not None else LoginThrottle()
 
     app.add_exception_handler(RequestValidationError, errors.validation_error)
+
+    @app.exception_handler(OverflowError)           # an id, offset or date the database cannot hold, e.g. in a filter
+    @app.exception_handler(UnicodeEncodeError)      # half of a surrogate pair
+    async def unusable_input(request: Request, exc: Exception):
+        detail = UNREADABLE if isinstance(exc, UnicodeEncodeError) else "number or date out of range"
+        return JSONResponse({"detail": detail}, status_code=422)
 
     @app.exception_handler(Exception)
     async def server_error(request: Request, exc: Exception):

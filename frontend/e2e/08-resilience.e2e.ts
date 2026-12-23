@@ -70,7 +70,9 @@ test('invalid and extreme input is refused with field messages and creates nothi
   await page.getByLabel('Measured weight (kg)').fill('10');
   await page.getByLabel(/^Price per kg/).fill('145');
   const save = page.getByRole('button', { name: 'Save', exact: true });
-  const errors = page.locator('.field-error');
+  const errors = page.locator('.field-error:visible');
+  const errorOf = (label: string | RegExp) =>
+    page.locator('.field', { has: page.getByLabel(label) }).locator('.field-error:visible');
 
   await save.click();
   await expect(errors).toHaveCount(1);
@@ -84,12 +86,13 @@ test('invalid and extreme input is refused with field messages and creates nothi
 
   await page.getByLabel(/^Price per kg/).fill('1e9'); // not a number as typed
   await save.click();
-  await expect(errors.first()).toContainText(/price per kg/i);
+  await expect(errors).toHaveCount(1);
+  await expect(errorOf(/^Price per kg/)).toHaveText('Enter the number only, for example 1000.50');
   await page.getByLabel(/^Price per kg/).fill('145');
   await page.getByLabel('Measured weight (kg)').fill('ten');
   await save.click();
   await expect(errors).toHaveCount(1);
-  await expect(errors.first()).toContainText(/weight/i);
+  await expect(errorOf('Measured weight (kg)')).toHaveText('Enter the number only, for example 1000.50');
 
   await expect(page).toHaveURL(/\/orders\/new$/);
   expect(((await api(request).get('/jobs?q=Test%20Customer%20K')) as Json).total).toBe(0);

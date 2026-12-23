@@ -49,6 +49,9 @@
   .table td {
     border-bottom: 1px solid #999;
   }
+  .table td:not(.num) {
+    overflow-wrap: anywhere;
+  }
   .card,
   .state-box {
     border: 0;

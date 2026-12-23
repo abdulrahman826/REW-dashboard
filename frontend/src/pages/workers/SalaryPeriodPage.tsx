@@ -13,8 +13,8 @@ import { Select } from '../../components/Select';
 import { Spinner } from '../../components/Spinner';
 import { Tile } from '../../components/Tile';
 import { useToast } from '../../components/Toast';
-import { formatDate } from '../../lib/format';
-import { submitErrorMessage } from '../../lib/idempotency';
+import { formatDate, formatRupees } from '../../lib/format';
+import { submitErrorMessage, useIdempotencyKey } from '../../lib/idempotency';
 import { RemoveDialog, StatusBadge, Struck, VoidDialog, useVoidTarget } from '../ledgerUi';
 
 const KINDS = [
@@ -119,7 +119,7 @@ export default function SalaryPeriodPage() {
           <Tile
             label="Outstanding"
             value={<Money paise={p.outstanding_paise} />}
-            note={`Worker's advance still to recover: ${p.advance_outstanding_paise / 100}`}
+            note={`Worker's advance still to recover: ${formatRupees(p.advance_outstanding_paise, 'paise')}`}
           />
         </div>
 
@@ -226,8 +226,8 @@ export default function SalaryPeriodPage() {
           path={`/salary-periods/${p.id}/recoveries`}
           intro={
             <>
-              Advance outstanding: <strong>{p.advance_outstanding_paise / 100}</strong>. Taking it back
-              reduces what is paid this month; it does not change the salary cost.
+              Advance outstanding: <strong>{formatRupees(p.advance_outstanding_paise, 'paise')}</strong>.
+              Taking it back reduces what is paid this month; it does not change the salary cost.
             </>
           }
           amountLabel="Amount to take back (rupees)"
@@ -289,6 +289,7 @@ export default function SalaryPeriodPage() {
 function AdjustDialog({ periodId, onClose }: { periodId: number; onClose: () => void }) {
   const toast = useToast();
   const ledger = useLedger();
+  const idem = useIdempotencyKey();
   const [kind, setKind] = useState('bonus');
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
@@ -303,13 +304,16 @@ function AdjustDialog({ periodId, onClose }: { periodId: number; onClose: () => 
     setSubmitted(true);
     setFormError(null);
     if (Object.keys(problems).length > 0) return;
+    const body = { kind, amount_rupees: amount, reason: reason.trim() };
     ledger.mutate(
       {
         path: `/salary-periods/${periodId}/adjustments`,
-        body: { kind, amount_rupees: amount, reason: reason.trim() },
+        body,
+        idempotencyKey: idem.keyFor(body),
       },
       {
         onSuccess: () => {
+          idem.reset();
           toast.success('Recorded');
           onClose();
         },

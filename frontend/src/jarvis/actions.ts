@@ -21,7 +21,10 @@ export interface Action {
   after: (get: Get) => Promise<string[]>;
 }
 
-export async function perform(action: Action, post: Post, get: Get): Promise<Turn> {
+export const MAYBE_SAVED = 'The first try may already be saved: check before entering it again.';
+
+/** `unsure`: an earlier try got no reply, so it may be saved already whatever this one says. */
+export async function perform(action: Action, post: Post, get: Get, unsure = false): Promise<Turn> {
   try {
     await post(action.path, action.body, action.key);
   } catch (e) {
@@ -33,7 +36,7 @@ export async function perform(action: Action, post: Post, get: Get): Promise<Tur
           text: 'I could not tell whether that was saved. Confirm again: it will not be recorded twice.',
           confirm: action,
         },
-        pending: { choices: [], action },
+        pending: { choices: [], action, unsure: true },
       };
     }
     const why =
@@ -42,7 +45,10 @@ export async function perform(action: Action, post: Post, get: Get): Promise<Tur
         : e.status === 403
           ? 'Your account is not allowed to do that.'
           : e.detail;
-    return { reply: { tone: 'error', text: `Nothing was saved. ${why}` }, pending: null };
+    return {
+      reply: { tone: 'error', text: `${unsure ? MAYBE_SAVED : 'Nothing was saved.'} ${why}` },
+      pending: null,
+    };
   }
   // it is saved from here on, whatever happens to the follow-up read
   const details = await action.after(get).catch(() => []);

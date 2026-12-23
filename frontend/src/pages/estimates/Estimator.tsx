@@ -7,6 +7,7 @@ import type { Reference } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { CustomerPicker } from '../../components/CustomerPicker';
 import { ErrorState, errorMessage } from '../../components/ErrorState';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { FormField } from '../../components/FormField';
 import { NumberField } from '../../components/NumberField';
 import { PageHeader } from '../../components/PageHeader';
@@ -121,6 +122,7 @@ function EstimatorForm({ reference, isOwner, initial, rateLabel, notices }: Prop
   const [submitted, setSubmitted] = useState(false);
   const [serverErrors, setServerErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const create = useCreateEstimate();
   const { bypass, leaveTo } = useLeaveNavigation();
   const dirty = isEstimateDirty(values, initial);
@@ -350,7 +352,8 @@ function EstimatorForm({ reference, isOwner, initial, rateLabel, notices }: Prop
             )}
           </FormField>
 
-          <div className="row form-actions">
+          {/* keep the focus in the field until the click lands: a message appearing on blur would move the buttons */}
+          <div className="row form-actions" onMouseDown={(e) => e.preventDefault()}>
             <button type="submit" className="btn btn-primary" disabled={create.isPending || blocked}>
               {create.isPending ? 'Saving...' : 'Save estimate'}
             </button>
@@ -358,7 +361,7 @@ function EstimatorForm({ reference, isOwner, initial, rateLabel, notices }: Prop
               type="button"
               className="btn btn-quiet"
               disabled={create.isPending}
-              onClick={() => leaveTo('/estimates')}
+              onClick={() => (dirty ? setConfirmCancel(true) : leaveTo('/estimates'))}
             >
               Cancel
             </button>
@@ -414,6 +417,17 @@ function EstimatorForm({ reference, isOwner, initial, rateLabel, notices }: Prop
           ) : null}
         </div>
       </form>
+
+      <ConfirmDialog
+        open={confirmCancel}
+        title="Discard your changes?"
+        confirmLabel="Discard"
+        danger
+        onCancel={() => setConfirmCancel(false)}
+        onConfirm={() => leaveTo('/estimates')}
+      >
+        <p>This estimate is not saved. If you leave now it is lost.</p>
+      </ConfirmDialog>
     </>
   );
 }

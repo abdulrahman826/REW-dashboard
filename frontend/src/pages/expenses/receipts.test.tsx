@@ -92,6 +92,25 @@ describe('Receipts', () => {
     ).toMatch(/Idempotency-Key/i);
   });
 
+  it('an empty file is refused in plain words', async () => {
+    const user = userEvent.setup();
+    const { calls } = stubApi({
+      'GET /me': { body: session('assistant') },
+      'GET /expenses/7/attachments': { body: { items: [] } },
+    });
+    renderApp(
+      <Gate>
+        <ExpenseAttachments expenseId={7} locked={false} />
+      </Gate>,
+    );
+    await user.upload(
+      await screen.findByLabelText('Attach a receipt'),
+      new File([], 'empty.pdf', { type: 'application/pdf' }),
+    );
+    expect(await screen.findByText('The file is empty.')).toBeInTheDocument();
+    expect(calls.some((c) => c.key === 'POST /expenses/7/attachments')).toBe(false);
+  });
+
   it('a voided expense takes no new receipt', async () => {
     stubApi({
       'GET /me': { body: session('owner') },
@@ -147,6 +166,34 @@ describe('Recurring expenses', () => {
       }),
     );
     expect(await screen.findByText('Created 1, already there 2')).toBeInTheDocument();
+  });
+
+  it('says what is wrong instead of doing nothing', async () => {
+    const user = userEvent.setup();
+    const { calls } = stubApi({
+      'GET /me': { body: session('owner') },
+      'GET /recurring-expenses': { body: { items: [] } },
+      'GET /expense-categories': { body: cats },
+      'POST /recurring-expenses': { status: 201, body: {} },
+    });
+    renderApp(
+      <Gate>
+        <RecurringCard />
+      </Gate>,
+    );
+    const form = await screen.findByRole('form', { name: 'Add a recurring expense' });
+    const day = within(form).getByLabelText(/^Day of the month/);
+    await user.clear(day);
+    await user.type(day, '31');
+    await user.click(within(form).getByRole('button', { name: 'Add recurring expense' }));
+    for (const message of [
+      'Choose a category',
+      'Enter a description',
+      'Enter an amount above 0',
+      'Enter a day from 1 to 28',
+    ])
+      expect(within(form).getByText(message)).toBeInTheDocument();
+    expect(calls.some((c) => c.key === 'POST /recurring-expenses')).toBe(false);
   });
 
   it('adds a template with the amount as a decimal string', async () => {

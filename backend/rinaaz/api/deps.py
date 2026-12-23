@@ -75,6 +75,9 @@ InventoryViewer = Annotated[User, Depends(needs("inventory.view_qty"))]
 InventoryAdmin = Annotated[User, Depends(needs("inventory.adjust"))]
 
 
+UNREADABLE = "the text contains a character that cannot be saved"
+
+
 def guarded(fn):
     """Turn service-level validation/lookup errors into 422/404."""
     try:
@@ -83,6 +86,8 @@ def guarded(fn):
         raise HTTPException(404, str(e))
     except svc.Conflict as e:
         raise HTTPException(409, str(e))
+    except UnicodeEncodeError:
+        raise HTTPException(422, UNREADABLE)
     except ValueError as e:
         raise HTTPException(422, str(e))
     except (InvalidOperation, OverflowError):

@@ -19,6 +19,13 @@ export function RecurringCard() {
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
   const [day, setDay] = useState('1');
+  const [submitted, setSubmitted] = useState(false);
+  const problems: Record<string, string> = {};
+  if (!categoryId) problems.category = 'Choose a category';
+  if (!description.trim()) problems.description = 'Enter a description';
+  if (amount === '' || Number(amount) <= 0) problems.amount = 'Enter an amount above 0';
+  if (Number(day) < 1 || Number(day) > 28) problems.day = 'Enter a day from 1 to 28';
+  const show = (k: string) => (submitted ? problems[k] : undefined);
   const run = (
     path: string,
     body: unknown,
@@ -38,7 +45,8 @@ export function RecurringCard() {
     );
   const add = (e: FormEvent) => {
     e.preventDefault();
-    if (!categoryId || !description.trim() || amount === '' || Number(day) < 1 || Number(day) > 28) return;
+    setSubmitted(true);
+    if (Object.keys(problems).length > 0) return;
     run(
       '/recurring-expenses',
       {
@@ -50,6 +58,7 @@ export function RecurringCard() {
       'post',
       () => 'Recurring expense added',
       () => {
+        setSubmitted(false);
         setDescription('');
         setAmount('');
       },
@@ -112,9 +121,9 @@ export function RecurringCard() {
           Create this month's entries
         </button>
       </div>
-      <form className="stack" onSubmit={add} aria-label="Add a recurring expense">
+      <form className="stack" onSubmit={add} noValidate aria-label="Add a recurring expense">
         <div className="grid-2">
-          <FormField label="Category" required>
+          <FormField label="Category" required error={show('category')}>
             {(p) => (
               <Select
                 {...p}
@@ -127,7 +136,7 @@ export function RecurringCard() {
               />
             )}
           </FormField>
-          <FormField label="Description" required>
+          <FormField label="Description" required error={show('description')}>
             {(p) => (
               <input
                 {...p}
@@ -140,10 +149,10 @@ export function RecurringCard() {
           </FormField>
         </div>
         <div className="grid-2">
-          <FormField label="Amount (rupees)" required>
+          <FormField label="Amount (rupees)" required error={show('amount')}>
             {(p) => <NumberField {...p} value={amount} onChange={setAmount} decimals={2} />}
           </FormField>
-          <FormField label="Day of the month (1 to 28)" required>
+          <FormField label="Day of the month (1 to 28)" required error={show('day')}>
             {(p) => <NumberField {...p} value={day} onChange={setDay} decimals={0} />}
           </FormField>
         </div>

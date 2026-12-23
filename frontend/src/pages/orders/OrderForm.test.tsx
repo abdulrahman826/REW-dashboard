@@ -614,9 +614,7 @@ describe('edit order', () => {
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await screen.findByText('detail page');
     const [first] = bodyOf(calls, 'PATCH /jobs/5');
-    expect(first).toMatchObject({ weight_kg: '11', width_in: '12' });
-    expect(first).not.toHaveProperty('sheet_cost_per_kg');
-    expect(first).not.toHaveProperty('density');
+    expect(first).toEqual({ weight_kg: '11' });
   });
 
   it('owner confirming default rates sends them (and only then)', async () => {

@@ -81,7 +81,9 @@ test('new estimate: weight per sheet, masked price, hidden cost rates, quotation
   await expect(price).toHaveCSS('-webkit-text-security', 'disc');
   await expect(price).toHaveAttribute('type', 'text');
   await expect(page.getByRole('textbox', { name: 'Sell price per kg (₹)' })).toHaveCount(1);
-  await expect(page.getByText('Sell price per kg (₹)')).toBeHidden();
+  // invisible to the eye, and not `visibility: hidden`, which would take it from screen readers as well
+  await expect(page.getByText('Sell price per kg (₹)')).toHaveCSS('opacity', '0');
+  await expect(page.getByText('Sell price per kg (₹)')).toHaveCSS('visibility', 'visible');
 
   // cost rates: not on screen, but still sent with the calculation
   await expect(page.getByRole('heading', { name: 'Cost rates' })).toHaveCount(0);

@@ -114,10 +114,12 @@ def close(period_id: int, user: SalaryManager, s: DB):
 
 
 @router.post("/salary-periods/{period_id}/adjustments", status_code=201)
-def adjust(period_id: int, body: AdjustIn, user: SalaryManager, s: DB):
-    a = guarded(lambda: wk.add_adjustment(s, user, period_id, kind=body.kind, amount_rupees=body.amount_rupees,
-                                          reason=body.reason))
-    return {"id": a.id, "kind": a.kind, "amount_paise": a.amount_paise, "reason": a.reason}
+def adjust(period_id: int, body: AdjustIn, request: Request, user: SalaryManager, s: DB):
+    def run():
+        a = guarded(lambda: wk.add_adjustment(s, user, period_id, kind=body.kind, amount_rupees=body.amount_rupees,
+                                              reason=body.reason))
+        return {"id": a.id, "kind": a.kind, "amount_paise": a.amount_paise, "reason": a.reason}
+    return run_idempotent(request, s, user, body, run)
 
 
 @router.post("/salary-adjustments/{adjustment_id}/void")
@@ -127,9 +129,9 @@ def void_adjustment(adjustment_id: int, body: VoidIn, user: SalaryManager, s: DB
 
 
 @router.post("/salary-periods/{period_id}/recoveries", status_code=201)
-def recover(period_id: int, body: RecoveryIn, user: SalaryManager, s: DB):
-    return row_out(guarded(lambda: wk.recover_advance(s, user, period_id, amount_rupees=body.amount_rupees,
-                                                      note=body.note)), mode_map(s), "created_at")
+def recover(period_id: int, body: RecoveryIn, request: Request, user: SalaryManager, s: DB):
+    return run_idempotent(request, s, user, body, lambda: row_out(guarded(lambda: wk.recover_advance(
+        s, user, period_id, amount_rupees=body.amount_rupees, note=body.note)), mode_map(s), "created_at"))
 
 
 @router.post("/advance-recoveries/{recovery_id}/void")

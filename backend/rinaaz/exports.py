@@ -242,9 +242,10 @@ def statement_xlsx(customer: dict, balance: dict, jobs: list[dict], payments: li
         _put(ws, r, 1, label, bold=True)
         _put(ws, r, 2, value, fmt)
     _put(ws, 8, 1, "Balances", bold=True)
-    for r, (label, key) in enumerate([("Total billed", "invoiced_paise"), ("Total collected", "collected_paise"),
-                                      ("Outstanding", "outstanding_paise"),
-                                      ("Credit held (not netted)", "credit_paise")], 9):
+    rows = [("Total billed", "invoiced_paise"), ("Total collected", "collected_paise"), ("Outstanding", "outstanding_paise"),
+            ("Credit held (not netted)", "credit_paise")]
+    rows += [(label, key) for label, key in (("Refunded", "refunded_paise"), ("Credit kept", "forfeited_paise")) if balance[key]]
+    for r, (label, key) in enumerate(rows, 9):
         _put(ws, r, 1, label, bold=True)
         _put(ws, r, 2, _rupees(balance[key]), MONEY)
     _orders_sheet(_sheet(wb, "Orders"), jobs, CUSTOMER_ORDER_COLS)

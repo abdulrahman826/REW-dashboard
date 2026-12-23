@@ -70,3 +70,39 @@ describe('Modal', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 });
+
+describe('Modal after a failed save', () => {
+  /** Browsers drop the focus to the page when the focused Save button is disabled while saving. */
+  function Saving() {
+    const [error, setError] = useState('');
+    const [open, setOpen] = useState(true);
+    return (
+      <Modal
+        open={open}
+        title="Edit thing"
+        onClose={() => setOpen(false)}
+        footer={
+          <button
+            onClick={(e) => {
+              e.currentTarget.blur();
+              setError('It failed');
+            }}
+          >
+            Save
+          </button>
+        }
+      >
+        <input aria-label="First" />
+        {error}
+      </Modal>
+    );
+  }
+  it('takes the focus back, so Escape still closes it', async () => {
+    render(<Saving />);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText(/It failed/)).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});

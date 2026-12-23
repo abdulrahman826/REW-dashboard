@@ -16,7 +16,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { CustomerPicker } from '../../components/CustomerPicker';
 import { ErrorState, errorMessage } from '../../components/ErrorState';
 import { FormField } from '../../components/FormField';
-import { NumberField } from '../../components/NumberField';
+import { NumberField, focusUnreadableNumber } from '../../components/NumberField';
 import { PageHeader } from '../../components/PageHeader';
 import { Select } from '../../components/Select';
 import { Spinner } from '../../components/Spinner';
@@ -109,7 +109,7 @@ function NewOrder() {
   if (!isOwner) initial = { ...initial, density: '' };
   // JARVIS opens the form for a customer it has confirmed; everything else is typed and checked here
   const customer = searchParams.get('customer');
-  if (customer && !draftData) initial = { ...initial, customer: customer.slice(0, 100) };
+  if (customer && !draftData) initial = { ...initial, customer: customer.slice(0, 120) };
 
   let rateLabel: string | null = null;
   if (isOwner) {
@@ -262,6 +262,7 @@ function OrderFormBody({
   const goBack = () => leaveTo(editing && job ? `/orders/${job.id}` : '/orders');
 
   const save = (andNew: boolean) => {
+    if (focusUnreadableNumber(formRef.current)) return;
     setSubmitted(true);
     setFormError(null);
     setServerErrors({});
@@ -565,7 +566,8 @@ function OrderFormBody({
             )}
           </FormField>
 
-          <div className="row form-actions">
+          {/* keep the focus in the field until the click lands: a message appearing on blur would move the buttons */}
+          <div className="row form-actions" onMouseDown={(e) => e.preventDefault()}>
             <button type="submit" className="btn btn-primary" disabled={busy}>
               {busy ? 'Saving...' : editing ? 'Save changes' : 'Save'}
             </button>

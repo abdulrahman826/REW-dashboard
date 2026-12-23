@@ -130,7 +130,7 @@ function OrderView({ orderId }: { orderId: number }) {
         title={`Order #${job.order_no}`}
         subtitle={
           <>
-            {job.customer} · {formatDate(job.order_date)}
+            <bdi>{job.customer}</bdi> · {formatDate(job.order_date)}
           </>
         }
         actions={
@@ -203,10 +203,10 @@ function OrderView({ orderId }: { orderId: number }) {
             <Row label="Status">
               <Badge tone={chip.tone}>{chip.text}</Badge>
               {isOwner && job.rates_source === 'default' ? (
-                <>
+                <span className="no-print">
                   {' '}
                   <Badge tone="warn">DEFAULT RATES</Badge>
-                </>
+                </span>
               ) : null}
             </Row>
             <Row label="Progress">

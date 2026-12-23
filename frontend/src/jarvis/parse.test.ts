@@ -249,3 +249,22 @@ describe('outside what JARVIS can do', () => {
     expect(parseCommand('  ')).toEqual({ kind: 'help' });
   });
 });
+
+describe('a minus sign is never dropped', () => {
+  it.each([
+    'Bilal paid -500',
+    'Bilal paid ₹-500',
+    'Bilal paid -₹500',
+    'received \u2212500 from Bilal',
+    'add -5 sheets 2 mm MS',
+  ])('refuses "%s"', (said) => {
+    expect(parseCommand(said)).toEqual({
+      kind: 'refused',
+      why: 'Say the number without a minus sign, for example 5000.',
+    });
+  });
+  it('still reads the Indian way of writing an amount', () => {
+    expect(parseCommand('Bilal paid 500/-')).toMatchObject({ kind: 'payment', amount: 500 });
+    expect(parseCommand('Bilal paid 5,000')).toMatchObject({ kind: 'payment', amount: 5000 });
+  });
+});

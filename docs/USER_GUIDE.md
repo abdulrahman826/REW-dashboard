@@ -18,7 +18,7 @@ If the owner has not set default rates, the assistant cannot create orders and g
 
 ## 2. Record a payment
 
-1. Open the order > **Record payment** (or **Payments & Dues** > **Add payment** and pick the customer).
+1. Open the order > **Record payment** (or **Payments & Dues** > **Record payment** next to the customer).
 2. Enter the **amount received (whole rupees)**, date, mode and an optional note. **Save payment**.
 3. The order shows Paid and Due; the status becomes PAID when nothing is left.
 
@@ -67,7 +67,7 @@ Use **Print**, **Print order slip**, **Print quotation** or **Print statement**.
 
 - **Void a payment** [O]: Payments & Dues > History > **Void**, reason required. It is struck through and excluded from all totals.
 - **Delete an order** [O]: open it > **Delete**, reason required. Its payments are not lost: they are kept as customer credit, so cash totals do not change. The screen says so before you confirm.
-- **Merge duplicate customers** [O]: customer page > **Merge**, choose the customer to keep. Orders, payments and estimates move to it; the duplicate is hidden (not shown, kept for the record). There is no un-merge screen.
+- **Merge duplicate customers** [O]: customer page > **Merge**, choose the customer to keep. Orders, payments, estimates, refunds and kept credit move to it; the duplicate is hidden (not shown, kept for the record). There is no un-merge screen.
 - Edits to an order are allowed to both roles; every change is recorded in the audit log [O].
 - Wrong amount or name on a payment: the owner voids it and records it again.
 
@@ -120,7 +120,7 @@ The order page's **Progress** list shows who did each step and when. Payments sh
 
 ## 15. Expenses, suppliers, workers and salaries, owner drawings
 
-**Expenses (everyone).** Open **Expenses** and press **Add expense**: date, category, description, amount (paise allowed, for example 185.50), optional vendor and due date. Tick *Paid now* if the whole amount was paid. If a bill is paid later, open the entry and use **Add payment**. Anyone may correct an entry with **Edit**; every change keeps who changed it, when, and the old and new values. A worker sees the entries only: no totals and no categories screen. The owner also sees the totals for the filters, the history of each entry, and can **Void** an entry (reason required; it stays in the list struck through). Salary, wages, bonus and advances to workers do **not** belong here: use Workers, so they are never counted twice. If you type such a word the screen warns you, and the owner has a list of such entries to check.
+**Expenses (everyone).** Open **Expenses** and press **Add expense**: date, category, description, amount (paise allowed, for example 185.50), optional vendor and due date. Tick *Paid now* if the whole amount was paid. If a bill is paid later, open the entry and use **Add payment**. Anyone may correct an entry with **Edit**; every change keeps who changed it, when, and the old and new values. A worker sees the entries only: no totals and no categories screen. The owner also sees the totals for the filters, the history of each entry, and can **Void** an entry (reason required; it stays in the list struck through). An entry with a payment is voided in two steps: open it, void the payment, then void the entry. Salary, wages, bonus and advances to workers do **not** belong here: use Workers, so they are never counted twice. If you type such a word the screen warns you, and the owner has a list of such entries to check.
 
 **Suppliers (owner).** Add the supplier, then **Add bill** (invoice number, date, total, optional due date). A bill is money we owe; it is not an expense and adds no stock yet. **Pay** records a payment against a bill (never more than is still owed). **Give advance** records money paid before a bill; **Apply to a bill** uses it against a bill of the same supplier without any new cash. The supplier page shows what we owe, what is overdue, the advance held and the net position. A bill with payments cannot be voided until the payments are voided.
 

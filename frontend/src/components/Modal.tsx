@@ -39,6 +39,11 @@ export function Modal({ open, title, onClose, children, footer, dismissible = tr
     };
   }, [open]);
 
+  // disabling the focused button (while saving) drops the focus to the page, where Escape and Tab miss the dialog
+  useEffect(() => {
+    if (open && document.activeElement === document.body) dialogRef.current?.focus();
+  });
+
   if (!open) return null;
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {

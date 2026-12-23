@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+Day = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2100, 12, 31))]     # the same range as the ledgers
 Inches = Annotated[Decimal, Field(gt=0, le=10_000)]
 Mm = Annotated[Decimal, Field(gt=0, le=1_000)]
 Kg = Annotated[Decimal, Field(gt=0, le=1_000_000)]
@@ -42,7 +43,7 @@ class OrderCalcIn(BaseModel):
 
 class JobIn(OrderCalcIn):
     customer_name: CustomerName
-    order_date: date | None = None
+    order_date: Day | None = None
     payment_mode_id: int | None = None
     paid: bool = False
     estimate_id: int | None = None
@@ -50,7 +51,7 @@ class JobIn(OrderCalcIn):
 
 
 class JobPatch(BaseModel):
-    order_date: date | None = None
+    order_date: Day | None = None
     width_in: Inches | None = None
     height_in: Inches | None = None
     thickness_mm: Mm | None = None
@@ -67,7 +68,7 @@ class JobPatch(BaseModel):
 
 class ExtraIn(BaseModel):
     customer_name: CustomerName
-    order_date: date | None = None
+    order_date: Day | None = None
     amount_rupees: Rupees
     payment_mode_id: int | None = None
     paid: bool = False
@@ -91,7 +92,7 @@ class EstimateIn(BaseModel):
 class PaymentIn(BaseModel):
     customer_id: int
     amount_rupees: Rupees
-    paid_on: date | None = None
+    paid_on: Day | None = None
     mode_id: int | None = None
     job_id: int | None = None   # omit to settle oldest orders first
     note: Note | None = None
@@ -104,7 +105,7 @@ class VoidIn(BaseModel):
 
 class AdvanceIn(BaseModel):
     amount_rupees: Rupees
-    paid_on: date | None = None
+    paid_on: Day | None = None
     mode_id: int | None = None
     reference: Reference | None = None
     note: Note | None = None
@@ -113,7 +114,7 @@ class AdvanceIn(BaseModel):
 class ConfirmIn(BaseModel):
     """Confirm a saved estimate as an order; an advance may be taken in the same step."""
     customer_name: CustomerName | None = None          # only needed when the estimate has no customer
-    order_date: date | None = None
+    order_date: Day | None = None
     notes: Note | None = None
     advance: AdvanceIn | None = None
 
@@ -123,7 +124,7 @@ class CompleteIn(BaseModel):
     final_price_per_kg: Price | None = None            # omitted -> the order's price
     bill_adjustment_rupees: Adjustment = 0             # owner only; negative = discount; needs a note
     bill_note: Note | None = None
-    completed_on: date | None = None
+    completed_on: Day | None = None
 
 
 class AdjustBillIn(BaseModel):
@@ -132,13 +133,13 @@ class AdjustBillIn(BaseModel):
 
 
 class MarkCompletedIn(BaseModel):
-    completed_on: date | None = None
+    completed_on: Day | None = None
 
 
 class RefundIn(BaseModel):
     amount_rupees: Rupees
     reason: Reason
-    refunded_on: date | None = None
+    refunded_on: Day | None = None
     mode_id: int | None = None
     reference: Reference | None = None
     origin_job_id: int | None = None
@@ -147,12 +148,12 @@ class RefundIn(BaseModel):
 class ForfeitIn(BaseModel):
     amount_rupees: Rupees
     reason: Reason
-    decided_on: date | None = None
+    decided_on: Day | None = None
     origin_job_id: int | None = None
 
 
 class ScrapSaleIn(BaseModel):
-    sold_on: date
+    sold_on: Day
     weight_kg: Kg
     amount_rupees: Rupees
     buyer: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = None

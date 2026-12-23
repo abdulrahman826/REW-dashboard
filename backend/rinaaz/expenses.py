@@ -185,6 +185,8 @@ def update_expense(s: Session, user: User, expense_id: int, values: dict, reason
 def void_expense(s: Session, user: User, expense_id: int, reason: str) -> Expense:
     lg._write_lock(s)
     exp = lg.get_or_404(s, Expense, expense_id, "expense")
+    if exp.voided_at is None and _paid(s, [exp.id]).get(exp.id, 0):
+        raise ValueError("this expense has payments: void its payment first")
     lg.void_row(s, user, "expense", exp, reason, EXPENSE_FIELDS)
     return exp
 
@@ -251,8 +253,9 @@ def list_expenses(s: Session, *, start: date | None = None, end: date | None = N
     if job_id is not None:
         where.append(Expense.job_id == job_id)
     if q.strip():
-        like = f"%{q.strip().lower()}%"
-        where.append(func.lower(Expense.description).like(like) | func.lower(func.coalesce(Expense.vendor, "")).like(like))
+        key = q.strip().lower()
+        where.append(func.lower(Expense.description).contains(key, autoescape=True)
+                     | func.lower(func.coalesce(Expense.vendor, "")).contains(key, autoescape=True))
     if not include_voided:
         where.append(LIVE)
     if unpaid or due_before is not None:

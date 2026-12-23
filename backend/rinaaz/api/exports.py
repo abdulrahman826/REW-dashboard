@@ -25,10 +25,11 @@ def _file(content: bytes, name: str) -> Response:
 @router.get("/export/orders.xlsx")
 def export_orders(user: Owner, s: DB, q: str | None = None, status: str | None = None, start: date | None = None,
                   end: date | None = None, customer_id: int | None = None, kind: str | None = None,
-                  rates_source: str | None = None, sort: str = "order_date", order: str = "desc"):
+                  rates_source: str | None = None, lifecycle: str | None = None, sort: str = "order_date",
+                  order: str = "desc"):
     rows, _ = guarded(lambda: svc.list_jobs(
         s, q=q, status=status, start=start, end=end, customer_id=customer_id, kind=kind, rates_source=rates_source,
-        sort=sort, order=order, limit=None))
+        lifecycle=lifecycle, sort=sort, order=order, limit=None))
     return _file(xl.orders_xlsx([job_out(s, j, user, paid, name) for j, name, paid in rows]), "orders")
 
 

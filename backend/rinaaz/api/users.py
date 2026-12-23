@@ -7,6 +7,7 @@ from sqlalchemy import select
 from rinaaz import users as svc
 from rinaaz.api.deps import DB, Owner, guarded
 from rinaaz.api.schemas import UserIn, UserPatch
+from rinaaz.api.serializers import utc
 from rinaaz.models import User
 
 router = APIRouter()
@@ -14,7 +15,7 @@ log = logging.getLogger("rinaaz.users")
 
 
 def _out(u: User) -> dict:
-    return {"id": u.id, "username": u.username, "role": u.role, "active": u.active, "created_at": u.created_at}
+    return {"id": u.id, "username": u.username, "role": u.role, "active": u.active, "created_at": utc(u.created_at)}
 
 
 @router.get("/users")

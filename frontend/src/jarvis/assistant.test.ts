@@ -424,6 +424,21 @@ describe('recording a payment', () => {
     expect(post.mock.calls[0]![2]).toBe(post.mock.calls[1]![2]);
   });
 
+  it.each(['cancel', 'Ravi balance'])(
+    'after a lost reply, "%s" does not claim nothing was saved',
+    async (said) => {
+      const { get } = server(routes);
+      const post = vi.fn().mockRejectedValue(new NetworkError(true));
+      const first = await respond('Ahmed paid 500', null, get, TODAY, post);
+      const lost = await respond('confirm', first.pending, get, TODAY, post);
+      const t = await respond(said, lost.pending, get, TODAY, post);
+      const spoken = [t.reply.text, ...(t.reply.details ?? [])].join(' ');
+      expect(spoken).toContain('may already be saved');
+      expect(spoken).not.toMatch(/nothing was saved|was not saved/i);
+      expect(post).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it.each([
     [new ApiError(422, 'amount too large'), 'Nothing was saved. amount too large'],
     [new ApiError(403, 'not allowed'), 'Nothing was saved. Your account is not allowed to do that.'],

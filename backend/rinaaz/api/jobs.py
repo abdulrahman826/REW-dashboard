@@ -85,7 +85,7 @@ def delete_job(job_id: int, body: DeleteIn, user: Owner, s: DB):
 def job_events(job_id: int, user: Me, s: DB):
     guarded(lambda: svc.get_job(s, job_id))
     rows = guarded(lambda: orders.events(s, job_id))
-    return {"items": [event_out(e, name) for e, name in rows], "total": len(rows)}
+    return {"items": [event_out(e, name, user) for e, name in rows], "total": len(rows)}
 
 
 @router.post("/jobs/{job_id}/start")

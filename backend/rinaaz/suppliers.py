@@ -142,7 +142,7 @@ def list_suppliers(s: Session, *, q: str = "", include_inactive: bool = False, t
     if not include_inactive:
         query = query.where(Supplier.active.is_(True))
     if q.strip():
-        query = query.where(Supplier.name_key.contains(svc.customer_key(q)))
+        query = query.where(Supplier.name_key.contains(svc.customer_key(q), autoescape=True))
     rows = list(s.scalars(query))
     balances = supplier_balances(s, [r.id for r in rows], today)
     return [{"supplier": r, **balances[r.id]} for r in rows]

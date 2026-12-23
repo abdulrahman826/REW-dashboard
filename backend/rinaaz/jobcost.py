@@ -74,6 +74,13 @@ def open_qty(s: Session, shortage: StockShortage) -> int:
     return shortage.shortage_qty - taken
 
 
+def open_shortages(s: Session) -> list[tuple[StockShortage, int]]:
+    """[(shortage, sheets still open)] for the owner to settle, newest first. A deleted order's are only history."""
+    rows = s.scalars(select(StockShortage).join(Job, Job.id == StockShortage.job_id).where(Job.deleted_at.is_(None))
+                     .order_by(StockShortage.id.desc()))
+    return [(r, left) for r in rows if (left := open_qty(s, r)) > 0]
+
+
 def job_shortages(s: Session, job_id: int) -> list[tuple[StockShortage, int]]:
     rows = s.scalars(select(StockShortage).where(StockShortage.job_id == job_id).order_by(StockShortage.id))
     return [(r, open_qty(s, r)) for r in rows]

@@ -384,6 +384,29 @@ describe('Supplier account', () => {
     );
   });
 
+  it('an advance whose reply was lost is applied again with the same key, so it is applied once', async () => {
+    const user = userEvent.setup();
+    page({});
+    await user.click(await screen.findByRole('button', { name: 'Apply to a bill' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Apply advance to a bill' });
+    await user.type(within(dialog).getByLabelText(/^Amount/), '1200');
+    const keys: (string | null)[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        keys.push(new Headers(init?.headers).get('Idempotency-Key'));
+        throw new TypeError('Failed to fetch');
+      }),
+    );
+    const apply = within(dialog).getByRole('button', { name: 'Apply' });
+    await user.click(apply);
+    expect(await within(dialog).findByText(/will not create a duplicate/)).toBeInTheDocument();
+    await user.click(apply);
+    await waitFor(() => expect(keys.length).toBeGreaterThanOrEqual(2));
+    expect(keys[0]).toBeTruthy();
+    expect(new Set(keys).size).toBe(1);
+  });
+
   it('adding a bill needs an invoice number and a total', async () => {
     const user = userEvent.setup();
     const { calls } = page({ 'POST /purchases': { status: 201, body: {} } });
@@ -505,6 +528,30 @@ describe('Salary month', () => {
     await waitFor(() =>
       expect(bodyOf(calls, 'POST /salary-periods/4/payments')).toMatchObject({ amount_rupees: '8700' }),
     );
+  });
+
+  it('a bonus whose reply was lost is sent again with the same key, so it is recorded once', async () => {
+    const user = userEvent.setup();
+    page(detail());
+    await user.click(await screen.findByRole('button', { name: 'Add bonus or deduction' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Bonus, incentive or deduction' });
+    await user.type(within(dialog).getByLabelText(/^Amount/), '500');
+    await user.type(within(dialog).getByLabelText(/^Reason/), 'Diwali');
+    const keys: (string | null)[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        keys.push(new Headers(init?.headers).get('Idempotency-Key'));
+        throw new TypeError('Failed to fetch');
+      }),
+    );
+    const save = within(dialog).getByRole('button', { name: 'Save' });
+    await user.click(save);
+    expect(await within(dialog).findByText(/will not create a duplicate/)).toBeInTheDocument();
+    await user.click(save);
+    await waitFor(() => expect(keys.length).toBeGreaterThanOrEqual(2));
+    expect(keys[0]).toBeTruthy();
+    expect(new Set(keys).size).toBe(1);
   });
 
   it('a closed month offers no change at all', async () => {

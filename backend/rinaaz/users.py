@@ -4,6 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from rinaaz.models import User
+from rinaaz.payments import _write_lock
 from rinaaz.security import hash_password, verify_password
 from rinaaz.services import Conflict, NotFound, audit
 
@@ -45,7 +46,9 @@ def create_user(s: Session, actor: User | None, *, username: str, password: str,
 
 
 def set_active(s: Session, actor: User, user_id: int, active: bool) -> User:
+    _write_lock(s)      # two owners deactivating each other at once must not both see the other as still active
     user = get(s, user_id)
+    s.refresh(user)
     if user.active == active:
         return user
     if not active:

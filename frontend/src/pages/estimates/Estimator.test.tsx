@@ -346,3 +346,21 @@ describe('estimator: errors and gating', () => {
     expect(field(/^Pieces/)).toHaveFocus();
   });
 });
+
+describe('estimator: cancel', () => {
+  it('leaves at once when nothing was typed, and asks before throwing away typed data', async () => {
+    const user = userEvent.setup();
+    stubApi(assistant());
+    page();
+    await ready();
+    await user.type(field(/^Pieces/), '2');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Discard your changes?' });
+    expect(screen.queryByText('estimates list page')).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(field(/^Pieces/)).toHaveValue('2');
+    await user.clear(field(/^Pieces/));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('estimates list page')).toBeInTheDocument();
+  });
+});

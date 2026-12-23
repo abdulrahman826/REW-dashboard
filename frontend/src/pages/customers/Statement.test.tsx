@@ -103,6 +103,18 @@ describe('print statement', () => {
     });
   });
 
+  it('shows money refunded or kept, so that the balances add up', async () => {
+    stubApi(
+      routes({
+        'GET /customers/7': { body: customerDetail({ refunded_paise: 20000, forfeited_paise: 5000 }) },
+      }),
+    );
+    page();
+    const balances = await screen.findByRole('table', { name: 'Balances' });
+    expect(balances).toHaveTextContent('Refunded₹200');
+    expect(balances).toHaveTextContent('Credit kept₹50');
+  });
+
   it('never prints owner-only figures or the quotation footer', async () => {
     stubApi(routes());
     page();

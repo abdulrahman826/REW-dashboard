@@ -308,28 +308,28 @@ export function extraPayload(v: FormValues): ExtraJobCreate {
 }
 
 /**
- * `PATCH /jobs/{id}`. Owner-only fields go along only when they changed (or, for rates, when the owner
- * ticked "reviewed"): sending rates marks an order's rates as entered.
+ * `PATCH /jobs/{id}`: only what changed since the form was opened, so saving an old form never undoes what somebody
+ * else saved meanwhile. Rates also go when the owner ticked "reviewed": sending them marks them as entered.
  */
 export function patchPayload(v: FormValues, initial: FormValues, isOwner: boolean): JobPatch {
-  const common: JobPatch = {
-    order_date: v.date,
-    payment_mode_id: v.modeId ? Number(v.modeId) : null,
-    notes: v.notes.trim() || null,
-  };
-  if (v.extra) return { ...common, amount_rupees: Number(v.amount) };
-  const body: JobPatch = {
-    ...common,
-    width_in: v.width,
-    height_in: v.height,
-    thickness_mm: v.thickness,
-    pieces: Number(v.pieces),
-    weight_kg: v.weight,
-    price_per_kg: v.price,
-  };
+  const changed = (k: keyof FormValues) => v[k] !== initial[k];
+  const body: JobPatch = {};
+  if (changed('date')) body.order_date = v.date;
+  if (changed('modeId')) body.payment_mode_id = v.modeId ? Number(v.modeId) : null;
+  if (changed('notes')) body.notes = v.notes.trim() || null;
+  if (v.extra) {
+    if (changed('amount')) body.amount_rupees = Number(v.amount);
+    return body;
+  }
+  if (changed('width')) body.width_in = v.width;
+  if (changed('height')) body.height_in = v.height;
+  if (changed('thickness')) body.thickness_mm = v.thickness;
+  if (changed('pieces')) body.pieces = Number(v.pieces);
+  if (changed('weight')) body.weight_kg = v.weight;
+  if (changed('price')) body.price_per_kg = v.price;
   if (isOwner) {
-    if (v.density !== initial.density) body.density = v.density;
-    const ratesChanged = v.sheetCost !== initial.sheetCost || v.scrap !== initial.scrap;
+    if (changed('density')) body.density = v.density;
+    const ratesChanged = changed('sheetCost') || changed('scrap');
     if ((ratesChanged || v.reviewed) && v.sheetCost.trim() !== '') {
       body.sheet_cost_per_kg = v.sheetCost;
       body.scrap_per_kg = v.scrap;

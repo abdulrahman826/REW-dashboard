@@ -37,7 +37,7 @@ function AdjustBody({ job, onClose }: { job: JobDetail; onClose: () => void }) {
   else if (finalBill < 0) problems.amount = 'The discount cannot be more than the bill';
   if (value !== 0 && note.trim() === '') problems.note = 'Say why the bill is changed';
   const show = (key: string) => (submitted ? problems[key] : undefined);
-  const toCredit = Math.max(0, job.paid_paise / 100 - finalBill);
+  const toCredit = finalBill < 0 ? 0 : Math.max(0, job.paid_paise / 100 - finalBill);
 
   const send = (adjustment: number, why: string | null) => {
     adjust.mutate(

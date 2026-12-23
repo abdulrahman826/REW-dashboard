@@ -262,6 +262,9 @@ function customerIntent(kind: CustomerQuestion, name: string): Intent {
   return onlyTopics(name) ? { kind: 'unknown' } : { kind, name };
 }
 
+/** "-500", "₹-500", "-₹500"; not "500/-". `normalize` drops the sign, so it is looked for in what was typed. */
+const MINUS = /(?:^|[\s₹])[-−–]\s*₹?\s*\d/;
+
 export function parseCommand(text: string): Intent {
   const s = withoutName(normalize(text));
   if (s === '' || /^(help|what can you do|commands|madad|hi|hello|namaste|salam)$/.test(s))
@@ -270,6 +273,8 @@ export function parseCommand(text: string): Intent {
     return { kind: 'refused', why: 'Write the amount in full figures, for example 5000.' };
   }
   const change = paymentIn(s) ?? stockChange(s) ?? newOrder(s);
+  if (change && MINUS.test(text))
+    return { kind: 'refused', why: 'Say the number without a minus sign, for example 5000.' };
   if (change) return change;
   if (isCommandToChange(s)) return { kind: 'refused' };
 

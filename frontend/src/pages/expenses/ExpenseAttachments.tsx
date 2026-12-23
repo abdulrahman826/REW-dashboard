@@ -33,6 +33,7 @@ export function ExpenseAttachments({ expenseId, locked }: { expenseId: number; l
   const pick = async (file: File | undefined) => {
     setProblem(null);
     if (!file) return;
+    if (file.size === 0) return setProblem('The file is empty.');
     if (!TYPES.includes(file.type)) return setProblem('Only PDF, JPEG and PNG files can be attached.');
     if (file.size > MAX_BYTES) return setProblem('The file is larger than 3 MB.');
     try {

@@ -174,6 +174,22 @@ export default function Statement() {
                 <Money paise={c.credit_paise} />
               </td>
             </tr>
+            {c.refunded_paise > 0 ? (
+              <tr>
+                <th scope="row">Refunded</th>
+                <td className="num">
+                  <Money paise={c.refunded_paise} />
+                </td>
+              </tr>
+            ) : null}
+            {c.forfeited_paise > 0 ? (
+              <tr>
+                <th scope="row">Credit kept</th>
+                <td className="num">
+                  <Money paise={c.forfeited_paise} />
+                </td>
+              </tr>
+            ) : null}
           </tbody>
         </table>
         <p className="quote-small">

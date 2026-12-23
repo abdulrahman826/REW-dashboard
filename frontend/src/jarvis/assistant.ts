@@ -21,7 +21,7 @@ import type {
 } from '../api/types';
 import { addDaysISO, todayISO } from '../lib/dates';
 import { formatDate, formatRupees } from '../lib/format';
-import { perform, type Action, type Post } from './actions';
+import { MAYBE_SAVED, perform, type Action, type Post } from './actions';
 import {
   normalize,
   parseCommand,
@@ -65,6 +65,8 @@ export interface Pending {
   asked?: Named;
   choices: Choice[];
   action?: Action;
+  /** a try to save `action` got no reply: it may be saved */
+  unsure?: boolean;
 }
 export interface Turn {
   reply: Reply;
@@ -648,21 +650,21 @@ export const answersConfirmation = (said: string) => CONFIRM.test(said) || NO.te
 async function confirming(
   said: string,
   text: string,
-  action: Action,
+  { action, unsure }: { action: Action; unsure?: boolean },
   get: Get,
   today: string,
   post: Post | undefined,
 ): Promise<Turn> {
-  if (CONFIRM.test(said) && post) return perform(action, post, get);
-  if (NO.test(said)) return answer('Cancelled. Nothing was saved.');
+  if (CONFIRM.test(said) && post) return perform(action, post, get, unsure);
+  if (NO.test(said)) return answer(`Cancelled. ${unsure ? MAYBE_SAVED : 'Nothing was saved.'}`);
   if (YES.test(said)) {
     return done(
       { tone: 'question', text: 'To save it, say “confirm” or press Confirm.', confirm: action },
-      { choices: [], action },
+      { choices: [], action, unsure },
     );
   }
   const next = await respond(text, null, get, today, post);
-  const dropped = 'The change waiting for confirmation was not saved.';
+  const dropped = unsure ? MAYBE_SAVED : 'The change waiting for confirmation was not saved.';
   return { ...next, reply: { ...next.reply, details: [...(next.reply.details ?? []), dropped] } };
 }
 
@@ -674,7 +676,8 @@ export function respond(
   post?: Post,
 ): Promise<Turn> {
   const said = withoutName(normalize(text));
-  if (pending?.action) return confirming(said, text, pending.action, get, today, post);
+  if (pending?.action)
+    return confirming(said, text, { action: pending.action, unsure: pending.unsure }, get, today, post);
   if (CONFIRM.test(said)) return Promise.resolve(answer('There is nothing waiting to be saved.'));
   let intent = parseCommand(text);
   if (pending) {

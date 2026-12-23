@@ -239,7 +239,7 @@ def test_merge_moves_everything_and_conserves_balances(session, user):
     assert ba["credit_paise"] > 0 and bb["credit_paise"] > 0 and ba["outstanding_paise"] > 0
     n_pay_a = session.query(Payment).filter_by(customer_id=a).count()
     moved = cust.merge_customers(session, user, a, b)
-    assert moved == {"orders": 2, "payments": n_pay_a, "estimates": 1} and n_pay_a == 4
+    assert moved == {"orders": 2, "payments": n_pay_a, "estimates": 1, "refunds": 0, "kept_credit": 0} and n_pay_a == 4
     after = svc.customer_balance(session, b)
     assert after == {k: ba[k] + bb[k] for k in ba}                                # nothing netted, nothing lost
     assert svc.customer_balance(session, a) == {"invoiced_paise": 0, "collected_paise": 0, "outstanding_paise": 0,
@@ -259,7 +259,8 @@ def test_merge_hides_source_frees_its_name_and_audits_both(session, user):
     assert cust.list_customers(session, "customer a", 50, 0)["total"] == 0
     row_b, row_a = audits(session, b)[-1], audits(session, a)[-1]
     assert (row_b.action, row_a.action) == ("merge", "merge")
-    assert row_b.after["moved"] == row_a.after["moved"] == {"orders": 2, "payments": 4, "estimates": 1}
+    assert row_b.after["moved"] == row_a.after["moved"] == {"orders": 2, "payments": 4, "estimates": 1, "refunds": 0,
+                                                            "kept_credit": 0}
     assert row_b.after["merged_from"] == a and row_a.after["merged_into"] == b
     again = svc.get_or_create_customer(session, user, "Test Customer A")               # name is free again
     assert again.id not in (a, b)
@@ -288,7 +289,8 @@ def test_merge_api_owner_only_detail_visibility_and_counts(api_owner, api_asst):
     assert r.status_code == 403
     assert api_owner.get("/api/customers").json()["total"] == 2
     r = api_owner.post(f"/api/customers/{a['customer_id']}/merge", json={"into_id": b["customer_id"]})
-    assert r.status_code == 200 and r.json() == {"moved": {"orders": 1, "payments": 2, "estimates": 0}}
+    assert r.status_code == 200 and r.json() == {"moved": {"orders": 1, "payments": 2, "estimates": 0, "refunds": 0,
+                                                             "kept_credit": 0}}
     listed = api_owner.get("/api/customers").json()
     assert listed["total"] == 1 and listed["items"][0]["id"] == b["customer_id"]
     assert listed["items"][0]["credit_paise"] == 55000 and listed["items"][0]["outstanding_paise"] == 145000

@@ -230,7 +230,7 @@ describe('Needs review', () => {
       'POST /inventory/offcuts/8/weigh': { status: 201, body: {} },
     });
     renderApp(<ReviewTab />);
-    await user.click(await screen.findByRole('button', { name: 'Weigh offcut 8' }));
+    await user.click(await screen.findByRole('button', { name: 'Enter weight of offcut 8' }));
     const dialog = await screen.findByRole('dialog', { name: /Weigh/ });
     await user.type(within(dialog).getByLabelText(/^Weighed/), '8');
     await user.type(within(dialog).getByLabelText(/^How was it weighed/), 'bench scale');

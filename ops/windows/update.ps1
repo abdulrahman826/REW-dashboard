@@ -1,6 +1,6 @@
 # Update the installed program from this repository checkout: backup, keep the old program as app.previous\,
 # build, stop, deploy, upgrade the database if needed (staged, `migrate --yes`), start, verify. If the new version does not come up healthy, the old program is put back.
-# -SkipBuild reuses the existing web pages (frontend\dist) instead of rebuilding.
+# -SkipBuild keeps the web pages already installed: only for an update that changes nothing under frontend\.
 param([string]$HomeDir, [int]$Port, [switch]$SkipBuild, [switch]$TestForceFailure)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\common.ps1"
@@ -33,7 +33,7 @@ try {
     }
 
     & "$PSScriptRoot\stop.ps1" @a
-    if ($LASTEXITCODE -ne 0) { Write-Step FAIL 'could not stop the server; nothing was changed.'; exit 1 }
+    if ($LASTEXITCODE -ne 0) { Write-Step FAIL 'could not stop the server; the program was not changed (new web pages may already be in place). Run update.ps1 again.'; exit 1 }
 
     $ok = $false
     $preMigration = ''

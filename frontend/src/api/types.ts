@@ -448,7 +448,7 @@ export interface MergeBody {
   into_id: number;
 }
 export interface MergeResult {
-  moved: { orders: number; payments: number; estimates: number };
+  moved: { orders: number; payments: number; estimates: number; refunds: number; kept_credit: number };
 }
 export interface ApplyCreditResult {
   applied_paise: number;

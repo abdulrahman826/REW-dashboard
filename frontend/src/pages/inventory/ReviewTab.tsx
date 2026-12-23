@@ -113,7 +113,7 @@ export function ReviewTab() {
                   type="button"
                   className="btn"
                   onClick={() => setWeighing(o)}
-                  aria-label={`Weigh offcut ${o.id}`}
+                  aria-label={`Enter weight of offcut ${o.id}`}
                 >
                   Enter weight
                 </button>

@@ -161,7 +161,7 @@ input.num {
    space, so the box stays level with the field beside it). Without text-security support the digits stay black on
    black: never readable. */
 .price-field .field label {
-  visibility: hidden;
+  opacity: 0; /* not visibility: hidden, which hides it from screen readers too */
 }
 input.control.masked {
   background: #000;
@@ -173,6 +173,10 @@ input.control.masked {
     -webkit-text-security: disc;
     color: #fff;
   }
+}
+/* a number that cannot be read explains itself: "is required" beside it would be wrong */
+.field:has(input[data-unreadable]) > .field-error:not([role='alert']) {
+  display: none;
 }
 .field label {
   display: block;
@@ -307,6 +311,7 @@ input.control.masked {
 }
 .details dd {
   margin: 0;
+  overflow-wrap: anywhere;
   font-weight: 500;
 }
 

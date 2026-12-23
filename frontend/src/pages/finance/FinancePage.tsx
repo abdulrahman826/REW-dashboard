@@ -10,6 +10,7 @@ import { Spinner } from '../../components/Spinner';
 import { Tabs } from '../../components/Tabs';
 import { Tile } from '../../components/Tile';
 import { monthRange, todayISO } from '../../lib/dates';
+import { formatRupees } from '../../lib/format';
 
 /** Owner only. One period drives the statement and the cash flow; the balances are as recorded today. */
 export default function FinancePage() {
@@ -107,7 +108,7 @@ function ProfitTab({ start, end }: { start: string; end: string }) {
             paise={-st.material_cost_paise}
             note={
               st.material_estimated_paise
-                ? `(includes ${st.material_estimated_paise / 100} estimated from rates)`
+                ? `(includes ${formatRupees(st.material_estimated_paise, 'paise')} estimated from rates)`
                 : undefined
             }
           />
@@ -240,7 +241,11 @@ function BalancesTab() {
       <Tile
         label="We owe suppliers"
         value={<Money paise={b.supplier_payable_paise} />}
-        note={b.supplier_overdue_paise ? `overdue: ${b.supplier_overdue_paise / 100}` : 'Nothing overdue'}
+        note={
+          b.supplier_overdue_paise
+            ? `overdue: ${formatRupees(b.supplier_overdue_paise, 'paise')}`
+            : 'Nothing overdue'
+        }
       />
       <Tile label="Advances with suppliers" value={<Money paise={b.supplier_advances_paise} />} />
       <Tile label="Salary still to pay" value={<Money paise={b.salary_payable_paise} />} />

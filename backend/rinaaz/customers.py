@@ -93,7 +93,7 @@ def update_customer(s: Session, user: User, customer_id: int, *, name: str | Non
 
 
 def merge_customers(s: Session, user: User, source_id: int, into_id: int) -> dict:
-    """Move orders (deleted ones too), payments (voided too) and estimates to `into_id`; the source stays hidden with
+    """Move orders (deleted ones too), payments, refunds, kept credit (voided too) and estimates to `into_id`; the source stays hidden with
     merged_into_id set and its unique name_key renamed so the name is free again. Returns the moved row counts."""
     pay._write_lock(s)
     if source_id == into_id:
@@ -107,7 +107,8 @@ def merge_customers(s: Session, user: User, source_id: int, into_id: int) -> dic
     if target.merged_into_id is not None:
         raise ValueError("cannot merge into a customer that was merged away")
     moved = {name: s.execute(update(model).where(model.customer_id == source.id).values(customer_id=target.id)).rowcount
-             for name, model in (("orders", Job), ("payments", Payment), ("estimates", Estimate))}
+             for name, model in (("orders", Job), ("payments", Payment), ("estimates", Estimate), ("refunds", CustomerRefund),
+                                 ("kept_credit", CreditForfeiture))}
     old_key, source.merged_into_id = source.name_key, target.id
     source.name_key = f"{old_key}#merged{source.id}"
     s.flush()
@@ -133,6 +134,8 @@ def delete_customer(s: Session, user: User, customer_id: int, reason: str) -> No
     if used:
         raise svc.Conflict("this customer has " + ", ".join(f"{v} {k}" for k, v in used.items())
                            + ": it cannot be removed (merge it into another customer instead)")
+    if s.scalar(select(Customer.id).where(Customer.merged_into_id == c.id).limit(1)) is not None:
+        raise svc.Conflict("another customer was merged into this one: it cannot be removed")
     snap = {"name": c.name, "phone": c.phone, "place": c.place, "notes": c.notes}
     s.delete(c)
     s.flush()

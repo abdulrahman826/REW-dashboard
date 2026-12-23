@@ -233,7 +233,7 @@ def list_items(s: Session, *, q: str = "", include_inactive: bool = False, low_o
     if material_id is not None:
         query = query.where(InventoryItem.material_id == material_id)
     if q.strip():
-        query = query.where(func.lower(InventoryItem.label).contains(q.strip().lower()))
+        query = query.where(func.lower(InventoryItem.label).contains(q.strip().lower(), autoescape=True))
     items = list(s.scalars(query))
     stocks = stock_of(s, [i.id for i in items])
     rows = [{"item": i, "stock": stocks[i.id],
@@ -491,12 +491,17 @@ def reverse_bill_stock(s: Session, user: User, bill: Purchase, when: date) -> No
     if not lines:
         return
     need: dict[int, int] = {}
+    cost: dict[int, int] = {}
     for ln in lines:
         need[ln.item_id] = need.get(ln.item_id, 0) + ln.received_sheets
+        cost[ln.item_id] = cost.get(ln.item_id, 0) + ln.landed_cost_paise
     stocks = stock_of(s, list(need))
     for item_id, qty in need.items():
         st = stocks[item_id]
-        if st.qty < qty or st.priced_qty < qty:
+        value_left = st.value - cost[item_id]
+        # sheets that left went out at the average cost: with too little value left (or value left on no sheets) this
+        # bill's cost is partly in what was used
+        if st.qty < qty or st.priced_qty < qty or value_left < 0 or (value_left and st.priced_qty == qty):
             label = s.get(InventoryItem, item_id).label
             raise ValueError(f"the sheets of {label} from this bill have been used or adjusted: it cannot be voided")
     for ln in lines:

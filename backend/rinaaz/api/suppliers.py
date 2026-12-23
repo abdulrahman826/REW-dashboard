@@ -112,11 +112,13 @@ def void_advance(advance_id: int, body: VoidIn, user: SupplierManager, s: DB):
 
 
 @router.post("/supplier-advances/{advance_id}/allocations", status_code=201)
-def allocate(advance_id: int, body: AllocateIn, user: SupplierManager, s: DB):
-    row = guarded(lambda: sp.allocate_advance(s, user, advance_id=advance_id, purchase_id=body.purchase_id,
-                                              amount_rupees=body.amount_rupees,
-                                              allocated_on=body.allocated_on or date.today(), note=body.note))
-    return row_out(row, mode_map(s), "allocated_on", advance_id=row.advance_id, purchase_id=row.purchase_id)
+def allocate(advance_id: int, body: AllocateIn, request: Request, user: SupplierManager, s: DB):
+    def run():
+        row = guarded(lambda: sp.allocate_advance(s, user, advance_id=advance_id, purchase_id=body.purchase_id,
+                                                  amount_rupees=body.amount_rupees,
+                                                  allocated_on=body.allocated_on or date.today(), note=body.note))
+        return row_out(row, mode_map(s), "allocated_on", advance_id=row.advance_id, purchase_id=row.purchase_id)
+    return run_idempotent(request, s, user, body, run)
 
 
 @router.post("/advance-allocations/{allocation_id}/void")

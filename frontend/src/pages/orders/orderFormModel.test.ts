@@ -177,9 +177,8 @@ describe('payloads', () => {
   it('edit: unchanged rates and density are not sent (sending rates marks them as entered)', () => {
     const initial = { ...filled, sheetCost: '70', scrap: '33', density: '8.2' };
     const same = patchPayload({ ...initial, weight: '11' }, initial, true);
-    expect(same).toMatchObject({ weight_kg: '11', width_in: '12' });
-    expect(same).not.toHaveProperty('sheet_cost_per_kg');
-    expect(same).not.toHaveProperty('density');
+    // only what this person changed: a form opened earlier must not undo what somebody else saved since
+    expect(same).toEqual({ weight_kg: '11' });
     const changed = patchPayload({ ...initial, sheetCost: '71' }, initial, true);
     expect(changed).toMatchObject({ sheet_cost_per_kg: '71', scrap_per_kg: '33' });
     expect(patchPayload({ ...initial, density: '7.9' }, initial, true)).toMatchObject({ density: '7.9' });
@@ -198,20 +197,23 @@ describe('payloads', () => {
   });
 
   it('edit clears notes and mode with null', () => {
-    expect(patchPayload({ ...filled, notes: '', modeId: '' }, filled, false)).toMatchObject({
+    const before = { ...filled, notes: 'old', modeId: '1' };
+    expect(patchPayload({ ...before, notes: '', modeId: '' }, before, false)).toEqual({
       notes: null,
       payment_mode_id: null,
     });
   });
 
   it('edit of an extra cutting order sends the amount only', () => {
-    const extra = { ...blankValues('2026-10-22', null), extra: true, customer: 'B', amount: '800' };
-    expect(patchPayload(extra, extra, true)).toEqual({
-      order_date: '2026-10-22',
-      payment_mode_id: null,
-      notes: null,
-      amount_rupees: 800,
-    });
+    const extra = { ...blankValues('2026-10-22', null), extra: true, customer: 'B', amount: '750' };
+    expect(patchPayload({ ...extra, amount: '800' }, extra, true)).toEqual({ amount_rupees: 800 });
+  });
+
+  it('edit: saving only a note sends only the note, never the weight or the price again', () => {
+    expect(patchPayload({ ...filled, notes: 'call first' }, filled, true)).toEqual({ notes: 'call first' });
+    const extra = { ...blankValues('2026-10-22', null), extra: true, customer: 'B', amount: '750' };
+    expect(patchPayload({ ...extra, notes: 'x' }, extra, true)).toEqual({ notes: 'x' });
+    expect(patchPayload(filled, filled, true)).toEqual({});
   });
 });
 

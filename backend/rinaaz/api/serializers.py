@@ -113,9 +113,15 @@ def forfeiture_out(f: CreditForfeiture) -> dict:
             "void_reason": f.void_reason, "created_at": utc(f.created_at)}
 
 
-def event_out(e: JobEvent, username: str | None) -> dict:
+OWNER_EVENT_DETAILS = ("note", "bill_adjustment_paise")      # masked on the order too
+
+
+def event_out(e: JobEvent, username: str | None, user: User) -> dict:
+    details = e.details
+    if user.role != "owner" and details:
+        details = {k: v for k, v in details.items() if k not in OWNER_EVENT_DETAILS}
     return {"id": e.id, "at": utc(e.at), "user": username, "kind": e.kind, "from_status": e.from_status,
-            "to_status": e.to_status, "details": e.details}
+            "to_status": e.to_status, "details": details}
 
 
 ASSISTANT_RESULTS = ("total_weight_kg", "usable_weight_kg", "loss_weight_kg", "sell_value")

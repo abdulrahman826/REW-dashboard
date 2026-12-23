@@ -126,8 +126,10 @@ def check_mode(s: Session, mode_id: int | None) -> None:
 
 def _check_refs(s: Session, payment_mode_id: int | None, estimate_id: int | None = None) -> None:
     check_mode(s, payment_mode_id)
-    if estimate_id is not None and s.get(Estimate, estimate_id) is None:
-        raise ValueError("unknown estimate")
+    if estimate_id is not None:
+        estimate = s.get(Estimate, estimate_id)
+        if estimate is None or estimate.deleted_at is not None:
+            raise ValueError("unknown estimate")
 
 
 def _require_int_amount(amount_rupees) -> None:
@@ -223,9 +225,17 @@ def get_job(s: Session, job_id: int) -> Job:
     return job
 
 
+def job_for_update(s: Session, job_id: int) -> Job:
+    """The order as it is now, with the write lock held: nobody else can change it between this read and our write."""
+    from rinaaz import payments as pay
+    pay._write_lock(s)
+    s.get(Job, job_id, populate_existing=True)      # the request may have read it before the lock
+    return get_job(s, job_id)
+
+
 def update_job(s: Session, user: User, job_id: int, **changes) -> Job:
     """Only fields named in `changes` are touched, so editing a customer or weight never re-dates the order."""
-    job = get_job(s, job_id)
+    job = job_for_update(s, job_id)
     if job.status == "cancelled":
         raise ValueError("a cancelled order cannot be edited")
     if job.status in ("pending", "in_progress"):
@@ -267,7 +277,7 @@ def update_extra_cutting(s: Session, user: User, job_id: int, *, order_date: dat
                          amount_rupees: int | None = None, payment_mode_id=UNSET, notes=UNSET) -> Job:
     """Edit an extra-cutting order. Only the fields given are touched; profit stays equal to the amount; cash above a
     lowered amount becomes customer credit."""
-    job = get_job(s, job_id)
+    job = job_for_update(s, job_id)
     if job.kind != "extra_cutting":
         raise ValueError("only extra cutting orders can be edited with update_extra_cutting")
     if amount_rupees is not None:
@@ -370,7 +380,7 @@ def job_history(s: Session, job_id: int) -> list:
 def soft_delete_job(s: Session, user: User, job_id: int, reason: str) -> None:
     if not reason.strip():
         raise ValueError("a reason is required")
-    job = get_job(s, job_id)
+    job = job_for_update(s, job_id)
     before = snapshot(job, fields_for(job))
     job.deleted_at, job.delete_reason = datetime.now(timezone.utc), reason.strip()
     audit(s, user, "job", job.id, "delete", before=before, after=snapshot(job, fields_for(job)))
@@ -412,9 +422,11 @@ def delete_estimate(s: Session, user: User, estimate_id: int, reason: str) -> Es
     """Removes a quotation made by mistake (soft: it stays in the history with who and why). Refused while a live order
     was made from it: cancel or delete that order first."""
     from rinaaz import orders
+    from rinaaz import payments as pay
     reason = (reason or "").strip()
     if not reason:
         raise ValueError("a reason is required")
+    pay._write_lock(s)      # an order may be being made from it at this moment
     e = s.get(Estimate, estimate_id)
     if e is None or e.deleted_at is not None:
         raise NotFound(f"estimate {estimate_id}")

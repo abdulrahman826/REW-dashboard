@@ -191,10 +191,8 @@ def closeout(job_id: int, body: CloseoutIn, request: Request, user: Closer, s: D
 # ---------------------------------------------------------------- owner: review
 @router.get("/inventory/shortages")
 def shortages(user: Resolver, s: DB, open_only: bool = True):
-    rows = list(s.scalars(select(StockShortage).order_by(StockShortage.id.desc())))
-    pairs = [(r, jc.open_qty(s, r)) for r in rows]
-    if open_only:
-        pairs = [(r, o) for r, o in pairs if o > 0]
+    pairs = jc.open_shortages(s) if open_only else [
+        (r, jc.open_qty(s, r)) for r in s.scalars(select(StockShortage).order_by(StockShortage.id.desc()))]
     labels = _labels(s, [r.item_id for r, _ in pairs])
     orders = {j.id: j.order_no for j in s.scalars(select(Job).where(Job.id.in_([r.job_id for r, _ in pairs] or [0])))}
     return {"items": [{**shortage_out(s, r, o, labels, owner=True), "order_no": orders.get(r.job_id)} for r, o in pairs],
@@ -251,8 +249,7 @@ def to_offcut(job_id: int, body: ToOffcutIn, user: Reclassifier, s: DB):
 
 @router.get("/inventory/needs-review")
 def needs_review(user: Resolver, s: DB):
-    shorts = [(r, jc.open_qty(s, r)) for r in s.scalars(select(StockShortage))]
-    open_ = [r for r, o in shorts if o > 0]
+    open_ = jc.open_shortages(s)
     provisional = [r for r in s.scalars(select(OffcutRecord)) if jc.is_provisional(s, r)]
     from rinaaz.models import JobMaterialCloseout
     flagged = list(s.scalars(select(JobMaterialCloseout).where(JobMaterialCloseout.status == "provisional")))

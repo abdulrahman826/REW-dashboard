@@ -1,4 +1,4 @@
-import { useState, type InputHTMLAttributes } from 'react';
+import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react';
 import { parseDecimalInput } from '../lib/format';
 
 interface Props extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> {
@@ -13,9 +13,27 @@ interface Props extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'o
 /** exactly one comma followed by one or two digits, e.g. '2,5' or '12,50' */
 const COMMA_DECIMAL = /^[^,.]*\d,\d{1,2}$/;
 
+function whyUnreadable(text: string, allowNegative?: boolean, decimals?: number): string {
+  const s = text.trim();
+  if (COMMA_DECIMAL.test(s)) return 'Use a dot for decimals'; // '2,5': never guess, ask for a dot
+  if (!allowNegative && /^-[\d.,]+$/.test(s)) return 'A minus sign is not allowed here';
+  if (decimals === 0) return 'Enter a whole number, for example 1000';
+  if (decimals !== undefined && parseDecimalInput(s, { allowNegative }) !== null)
+    return `Use at most ${decimals} decimals`;
+  return 'Enter the number only, for example 1000.50';
+}
+
+/** For a save button that does not submit a form: moves to the first number that cannot be read, if there is one. */
+export function focusUnreadableNumber(root: HTMLElement | null): boolean {
+  const input = root?.querySelector<HTMLElement>('input[data-unreadable]');
+  input?.focus();
+  return Boolean(input);
+}
+
 /**
  * Text input for numbers. Accepts '1,234.5', hands the parent a decimal STRING (never a float) and '' for
- * empty or invalid text, so amounts reach the API exactly as typed.
+ * empty or invalid text, so amounts reach the API exactly as typed. The parent cannot tell those two apart, so
+ * while the text is invalid the field says why and holds back the form it belongs to: '1k' is never saved as blank.
  */
 export function NumberField({ value, onChange, allowNegative, decimals, className, onBlur, ...rest }: Props) {
   const [text, setText] = useState(value);
@@ -23,11 +41,24 @@ export function NumberField({ value, onChange, allowNegative, decimals, classNam
   const parsed = parseDecimalInput(text, opts);
   if ((parsed ?? '') !== value) setText(value); // the parent changed the value (reset, prefill): follow it
   const invalid = text.trim() !== '' && parsed === null;
-  const commaDecimal = invalid && COMMA_DECIMAL.test(text.trim()); // '2,5': never guess, ask for a dot
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const form = input.current?.form;
+    if (!invalid || !form) return;
+    const hold = (e: Event) => {
+      e.preventDefault();
+      e.stopImmediatePropagation(); // before React's own handler, which listens further up
+      focusUnreadableNumber(form);
+    };
+    form.addEventListener('submit', hold);
+    return () => form.removeEventListener('submit', hold);
+  }, [invalid]);
   return (
     <>
       <input
         {...rest}
+        ref={input}
+        data-unreadable={invalid ? '' : undefined}
         type="text"
         inputMode={decimals === 0 ? 'numeric' : 'decimal'}
         autoComplete="off"
@@ -43,9 +74,9 @@ export function NumberField({ value, onChange, allowNegative, decimals, classNam
           onBlur?.(e);
         }}
       />
-      {commaDecimal ? (
+      {invalid ? (
         <div className="field-error" role="alert">
-          Use a dot for decimals
+          {whyUnreadable(text, allowNegative, decimals)}
         </div>
       ) : null}
     </>

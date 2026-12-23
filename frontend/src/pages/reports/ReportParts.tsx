@@ -13,6 +13,7 @@ import { Badge } from '../../components/Badge';
 import { Money } from '../../components/Money';
 import { periodRange } from '../../components/seriesCharts';
 import { formatDate, formatKg } from '../../lib/format';
+import { statusChip } from '../orders/lifecycle';
 
 export const ROUNDING_FOOTER = 'Amounts are rounded to whole rupees (half-up, provisional)';
 
@@ -241,7 +242,7 @@ export function DailyLists({
                     <Money paise={j.due_paise} />
                   </td>
                   <td>
-                    <Badge tone={j.status === 'PAID' ? 'ok' : 'warn'}>{j.status}</Badge>
+                    <Badge tone={statusChip(j).tone}>{statusChip(j).text}</Badge>
                   </td>
                 </tr>
               ))
