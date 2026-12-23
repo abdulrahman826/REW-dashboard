@@ -12,7 +12,7 @@ Rules kept here:
   corrections are dated events (reclassification, a reversal).
 Callers own the transaction; every write is audited and takes the shared write lock first."""
 from datetime import date, datetime, timezone
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -367,6 +367,13 @@ def offcut_value(s: Session, rec: OffcutRecord) -> int:
         OffcutValuationEvent.offcut_id == rec.id)) or 0)
 
 
+def _offcut_kg(s: Session, rec: OffcutRecord) -> Decimal:
+    """The weight on record: the owner's weighing, else the one measured at closeout, else the calculated one."""
+    weighed = s.scalar(select(OffcutValuationEvent.new_weight_kg).where(OffcutValuationEvent.offcut_id == rec.id)
+                       .order_by(OffcutValuationEvent.id.desc()))
+    return next((w for w in (weighed, rec.weight_measured_kg, rec.weight_calc_kg) if w is not None), Decimal(0))
+
+
 def weigh_offcut(s: Session, user: User, offcut_id: int, *, weight_kg, reason: str) -> OffcutValuationEvent:
     reason = lg.reason_text(reason)
     lg._write_lock(s)
@@ -376,8 +383,17 @@ def weigh_offcut(s: Session, user: User, offcut_id: int, *, weight_kg, reason: s
     w = inv.canon(weight_kg, "weight")
     if w > rec.issued_weight_kg:
         raise ValueError("an offcut cannot weigh more than the material issued")
+    others = [r for r in s.scalars(select(OffcutRecord).where(OffcutRecord.origin_closeout_id == rec.origin_closeout_id,
+                                                              OffcutRecord.id != rec.id))]
+    room = rec.issued_weight_kg - sum((_offcut_kg(s, r) for r in others), Decimal(0))
+    if w > room > 0:
+        most = room.quantize(Decimal("0.001"), ROUND_DOWN)
+        raise ValueError(f"the offcuts of this order would together weigh more than its sheets: this one can weigh at most {most} kg")
     old = offcut_value(s, rec)
-    new = inv.half_up(Decimal(rec.issued_cost_paise) * w / rec.issued_weight_kg)
+    new = 0                             # the piece has already left stock (at no cost): there is nothing left to value
+    if inv.stock_of(s, [rec.item_id])[rec.item_id].qty > 0:
+        left = rec.issued_cost_paise - sum(offcut_value(s, r) for r in others)      # D-46: never above the issued cost
+        new = min(inv.half_up(Decimal(rec.issued_cost_paise) * w / rec.issued_weight_kg), max(left, 0))
     ev = OffcutValuationEvent(offcut_id=rec.id, item_id=rec.item_id, old_weight_kg=rec.weight_measured_kg or rec.weight_calc_kg,
                               new_weight_kg=w, old_value_paise=old, new_value_paise=new, delta_paise=new - old, reason=reason,
                               user_id=user.id)

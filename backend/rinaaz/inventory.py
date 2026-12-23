@@ -16,8 +16,8 @@ from sqlalchemy.orm import Session
 from rinaaz import calc
 from rinaaz import ledger as lg
 from rinaaz import services as svc
-from rinaaz.models import (InventoryItem, Material, MaterialDensityHistory, OffcutValuationEvent, OpeningStockLine, OpeningStockSession, Purchase,
-                           PurchaseLine, StockCount, StockCountLine, StockMovement, User)
+from rinaaz.models import (InventoryItem, Material, MaterialDensityHistory, OffcutRecord, OffcutValuationEvent, OpeningStockLine,
+                           OpeningStockSession, Purchase, PurchaseLine, StockCount, StockCountLine, StockMovement, User)
 
 NEEDS_REASON = ("adjust_plus", "adjust_minus", "damage_general", "damage_job", "count_correction")
 MAX_DIM = Decimal(100000)
@@ -207,12 +207,21 @@ def put_in_at_average(s, user, item_id: int, mtype: str, qty: int, moved_on: dat
     return put_in(s, user, item_id, mtype, qty, moved_on, reason=reason, **refs)
 
 
+def unweighed(s: Session, item_id: int) -> bool:
+    """The item is an odd-shaped offcut the owner has not weighed (each such piece is an item of its own)."""
+    return s.scalar(select(OffcutRecord.id).where(
+        OffcutRecord.item_id == item_id, OffcutRecord.valuation_status == "provisional",
+        ~select(OffcutValuationEvent.id).where(OffcutValuationEvent.offcut_id == OffcutRecord.id).exists())) is not None
+
+
 def take_out(s, user, item_id: int, mtype: str, qty: int, moved_on: date, *, reason=None, **refs) -> list[StockMovement]:
     """Stock out at the item's average (priced units first, the rest unpriced). Never more than is on hand."""
     whole(qty, "quantity")
     st = stock_of(s, [item_id])[item_id]
     if qty > st.qty:
         raise ValueError(f"only {st.qty} in stock")
+    if unweighed(s, item_id):       # it would leave at no cost, and a later weighing would value a piece that is gone
+        raise ValueError("this offcut has no weight yet: the owner must weigh it first (Inventory > Needs review)")
     out: list[StockMovement] = []
     priced_take = min(qty, st.priced_qty)
     if priced_take:

@@ -1,3 +1,4 @@
+import ipaddress
 import logging
 from datetime import datetime, timezone
 
@@ -18,8 +19,18 @@ _DUMMY_HASH = hash_password("dummy-password-for-timing")
 _TOO_MANY = "too many attempts, try again later"      # generic: names no user and says nothing about the account
 
 
+def _address(request: Request) -> str:
+    """The caller's address; for IPv6 its /64 network, because one customer has billions of addresses inside it."""
+    host = request.client.host if request.client else "unknown"
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return host
+    return str(ipaddress.ip_network((ip, 64), strict=False)) if ip.version == 6 else host
+
+
 def _key(username: str, request: Request) -> tuple:
-    return username.lower(), request.client.host if request.client else "unknown"
+    return username.lower(), _address(request)
 
 
 def _attempt(request: Request, key: tuple, what: str) -> None:
@@ -43,7 +54,12 @@ def _session_out(request: Request, user: User) -> dict:
 @router.post("/login")
 def login(body: LoginIn, request: Request, s: DB):
     key = _key(body.username, request)
+    by_address = request.app.state.address_throttle
+    if (wait := by_address.retry_after(key[1])) is not None:
+        log.warning("login refused, address locked: ip=%s retry_after=%ss", key[1], wait)
+        raise HTTPException(429, _TOO_MANY, headers={"Retry-After": str(wait)})
     _attempt(request, key, "login")
+    by_address.fail(key[1])
     user = s.scalars(select(User).where(User.username == body.username)).first()
     password_ok = verify_password(body.password, user.password_hash if user else _DUMMY_HASH)
     if not (user and user.active and password_ok):
@@ -51,6 +67,7 @@ def login(body: LoginIn, request: Request, s: DB):
         _failed(request, key, "login")
         raise HTTPException(401, "wrong username or password")
     request.app.state.throttle.clear(key)
+    by_address.clear(key[1])
     request.session.clear()
     request.session.update(uid=user.id, iat=request.app.state.clock(), cv=user.credential_version)
     log.info("login ok: user=%.64r ip=%s", user.username, key[1])

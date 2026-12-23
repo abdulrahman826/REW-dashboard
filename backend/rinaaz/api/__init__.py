@@ -30,7 +30,7 @@ def create_app(database_url: str, secret_key: str, session_hours: int = 12, cloc
     init_db(engine)
     factory = make_session_factory(engine)
     app = FastAPI(title="Rinaaz", docs_url=None, redoc_url=None, openapi_url=None)
-    app.add_middleware(SessionMiddleware, secret_key=secret_key, same_site="lax", https_only=False,
+    app.add_middleware(SessionMiddleware, secret_key=secret_key, same_site="lax", https_only=bool(options.get("https")),
                        max_age=session_hours * 3600)
     app.state.engine, app.state.session_factory = engine, factory
     try:
@@ -51,6 +51,8 @@ def create_app(database_url: str, secret_key: str, session_hours: int = 12, cloc
             auto.after_write()
         return response
     app.state.throttle = throttle if throttle is not None else LoginThrottle()
+    # wrong logins of one address whatever the name: stops guessing across names (and flooding out the counts above)
+    app.state.address_throttle = LoginThrottle(limit=30, clock=app.state.throttle.clock)
 
     app.add_exception_handler(RequestValidationError, errors.validation_error)
 
@@ -78,4 +80,4 @@ def create_app_from_config(cfg) -> FastAPI:
     """Production wiring: `cfg` is a rinaaz.config.Config. Raises ConfigError for a non-sqlite RINAAZ_DB."""
     return create_app(cfg.db_url, cfg.secret, session_hours=cfg.session_hours, log_dir=cfg.log_dir,
                       db_path=sqlite_path(cfg.db_url), backup_dir=cfg.backup_dir, backup_copy_dir=cfg.backup_copy_dir,
-                      frontend_dist=cfg.frontend_dist, auto_backup=True)
+                      frontend_dist=cfg.frontend_dist, https=cfg.https, auto_backup=True)

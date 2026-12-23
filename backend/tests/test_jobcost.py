@@ -151,6 +151,63 @@ def test_an_irregular_offcut_is_never_valued_from_its_rectangle_until_the_owner_
     assert api_owner.post(f"/api/inventory/offcuts/{off['id']}/weigh", json={"weight_kg": 9, "reason": "again"}).status_code == 422
 
 
+def irregular_job(owner, item, *others):
+    """An order closed out with `others` and one odd-shaped piece that has no weight; returns (job, that piece)."""
+    job = new_order(owner)
+    issue(owner, job, item, 1)
+    r = close(owner, job, finished_weight_kg=1, leftovers=[*others, {
+        "kind": "offcut", "source_item_id": item["id"], "length_in": 30, "width_in": 20, "irregular": True}])
+    assert r.status_code == 201, r.text
+    return job, next(o for o in material(owner, job)["offcuts"] if o["provisional"])
+
+
+def weigh(c, off, kg):
+    return c.post(f"/api/inventory/offcuts/{off['id']}/weigh", json={"weight_kg": kg, "reason": "weighed on the bench"})
+
+
+def test_the_offcuts_of_an_order_together_never_weigh_more_than_its_sheets(api_owner, stocked):
+    job, off = irregular_job(api_owner, stocked, {
+        "kind": "offcut", "source_item_id": stocked["id"], "length_in": 80, "width_in": 40})
+    big = calc.plate_weight_kg(Decimal(80), Decimal(40), Decimal(2), 1, Decimal("7.85"))
+    refused = weigh(api_owner, off, 20)
+    assert refused.status_code == 422 and "together" in refused.json()["detail"]
+    assert str(W - big)[:5] in refused.json()["detail"]                             # says the most it can weigh
+    assert material(api_owner, job)["closeout"]["status"] == "provisional"          # nothing was recorded or frozen
+    assert weigh(api_owner, off, str((W - big).quantize(Decimal("0.001"), "ROUND_DOWN"))).status_code == 201
+    co = material(api_owner, job)["closeout"]
+    assert co["status"] == "final" and 0 <= co["material_cost_paise"] < 100
+
+
+def test_an_unweighed_offcut_cannot_be_used_or_removed_until_it_is_weighed(api_owner, api_asst, stocked):
+    _, off = irregular_job(api_owner, stocked)
+    item = {"id": off["item_id"]}
+    other = new_order(api_owner)
+    tries = [post(api_asst, f"/api/jobs/{other}/issue", {"item_id": item["id"], "qty": 1}),
+             post(api_owner, f"/api/jobs/{other}/damage", {"item_id": item["id"], "qty": 1, "reason": "bent"}),
+             post(api_owner, "/api/inventory/adjustments", {"item_id": item["id"], "kind": "minus", "qty": 1, "reason": "lost"}),
+             post(api_owner, "/api/inventory/counts", {"lines": [{"item_id": item["id"], "counted_qty": 0, "reason": "gone"}]})]
+    for r in tries:
+        assert r.status_code == 422 and "weigh" in r.json()["detail"], r.text
+    assert stock(api_owner, item)["on_hand"] == 1 and material(api_owner, other)["shortages"] == []
+    assert weigh(api_owner, off, 8).status_code == 201
+    value = half_up(Decimal(360000) * 8 / W)
+    issue(api_owner, other, item, 1)
+    assert material(api_owner, other)["issued_cost_paise"] == value                 # its cost goes to the order that uses it
+    assert (stock(api_owner, item)["on_hand"], stock(api_owner, item)["value_paise"]) == (0, 0)
+
+
+def test_weighing_a_piece_that_already_left_stock_adds_no_stock_value(api_owner, stocked):
+    job, off = irregular_job(api_owner, stocked)
+    gone = api_owner.post(f"/api/inventory/offcuts/{off['id']}/to-scrap", json={"weight_kg": 8, "reason": "too small"})
+    assert gone.status_code < 300, gone.text
+    r = weigh(api_owner, off, 8)
+    assert r.status_code == 201 and r.json()["new_value_paise"] == 0
+    s = stock(api_owner, {"id": off["item_id"]})
+    assert (s["on_hand"], s["value_paise"]) == (0, 0)
+    co = material(api_owner, job)["closeout"]
+    assert co["status"] == "final" and co["material_cost_paise"] == 360000
+
+
 def test_closeout_refuses_impossible_input_and_writes_nothing(api_owner, stocked):
     job = new_order(api_owner)
     issue(api_owner, job, stocked, 1)

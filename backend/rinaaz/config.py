@@ -24,6 +24,7 @@ class Config:
     frontend_dist: Path | None = None
     bind_host: str = "127.0.0.1"
     port: int = 8000
+    https: bool = False         # behind an HTTPS proxy: the login cookie is never sent over plain http
 
 
 def _text(env: Mapping, name: str) -> str | None:
@@ -81,6 +82,7 @@ def load_config(environ: Mapping = os.environ) -> Config:
         frontend_dist=_path(environ, "RINAAZ_FRONTEND_DIST"),
         bind_host=_text(environ, "RINAAZ_HOST") or "127.0.0.1",
         port=_int(environ, "RINAAZ_PORT", 8000, 1, 65535),
+        https=bool(_int(environ, "RINAAZ_HTTPS", 0, 0, 1)),
     )
 
 

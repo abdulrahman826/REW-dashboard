@@ -216,6 +216,7 @@ Settings come from `config\rinaaz.env` (`KEY=VALUE` lines). Do not edit casually
 | `RINAAZ_DB` | `sqlite:///C:/.../rinaaz.db` | set by install |
 | `RINAAZ_SECRET` | signs session cookies, at least 32 characters; changing it only signs everybody out | generated |
 | `RINAAZ_SESSION_HOURS` | absolute session length | 12 |
+| `RINAAZ_HTTPS` | `1` only behind an HTTPS proxy (docs/VPS.md): the login cookie is then never sent over plain http, so logging in at an `http://` address stops working | 0 |
 | `RINAAZ_BACKUP_DIR` / `RINAAZ_BACKUP_COPY_DIR` | backup folder / optional second copy folder | `<home>\backups` / none |
 | `RINAAZ_LOG_DIR` | logs | `<home>\logs` |
 | `RINAAZ_FRONTEND_DIST` | built web pages | `<home>\app\frontend\dist` |
@@ -266,10 +267,10 @@ First run `powershell -NoProfile -ExecutionPolicy Bypass -File ops\windows\statu
 ## 14. Security notes
 
 - **What is exposed**: by default only this PC (`127.0.0.1`). In LAN mode, port 8000 on the shop network, Private profile and local subnet only. Nothing else listens. Never forward it through the router.
-- **Accounts**: two roles. Owner-only data (profit, margin, cost, rates, scrap value, audit, exports, backups, settings) is blocked by the server for the assistant, not merely hidden. Passwords are stored as scrypt hashes; the API never returns them. Login is throttled (5 failures per 10 minutes per user name and address).
+- **Accounts**: two roles. Owner-only data (profit, margin, cost, rates, scrap value, audit, exports, backups, settings) is blocked by the server for the assistant, not merely hidden. Passwords are stored as scrypt hashes; the API never returns them. Login is throttled (5 failures per 10 minutes per user name and address, and 30 per address whatever the name; an IPv6 /64 network counts as one address).
 - **Sessions**: signed cookie, absolute 12-hour life (`RINAAZ_SESSION_HOURS`); the cookie cannot be revoked individually, but a password reset or deactivation ends all of that user's sessions. Log out on shared devices. Logging out does not revoke a copy of the cookie that someone has already taken: to end every session of a user, change that user's password (Settings > Users > Reset password, or Account for yourself).
 - **Secret**: in `config\rinaaz.env`, readable by your Windows user and SYSTEM only. Anyone with the file can forge sessions. Do not copy it into backups of other systems, chat or git (`*.env` is git-ignored). Changing it just signs everyone out.
-- **HTTPS**: none, see section 8 for why plain HTTP on a trusted private LAN is acceptable here and the options when it is not.
+- **HTTPS**: none on a shop PC (an internet server has it: `docs/VPS.md`), see section 8 for why plain HTTP on a trusted private LAN is acceptable here and the options when it is not.
 - **Data**: the database and backups are not encrypted. Protect the PC (Windows login, disk encryption such as BitLocker is recommended) and any USB copy.
 - Responses carry `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin` and `Cache-Control: no-store` for API calls. The interactive API docs are disabled.
 - Keep Windows, Python and the repository updated; packages are pinned in `backend\requirements.txt` and `frontend\package-lock.json`.

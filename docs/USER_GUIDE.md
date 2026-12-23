@@ -142,7 +142,7 @@ Nothing in this section changes any order, bill, customer balance or existing re
 
 On a pending or in-progress order, the **Material** card shows the sheets issued. **Issue material** takes sheets from stock at once. **If you issue more than the recorded stock you are never stopped**: the recorded part is issued, the rest is noted as a shortage, and the owner is asked to review it. **Record damage** charges a damaged sheet to the order. When the work is done, **Close out material**: enter the finished weight and each leftover, an offcut worth keeping (size, and its weight if it is an irregular shape) or scrap. A leftover offcut goes back into stock; its value is the share of the cost of the sheets used that its weight represents, so the order is charged only for what was really used. After this, only the owner can change what a leftover is.
 
-**Needs review (owner).** Inventory > *Needs review* lists shortages (resolve each: give the cost per sheet and how you arrived at it, or say the stock existed, or that no cost applies, or that it did not happen) and offcuts with no weight (enter the weight). Until these are resolved the order's cost is shown PROVISIONAL; once it is final it is never restated.
+**Needs review (owner).** Inventory > *Needs review* lists shortages (resolve each: give the cost per sheet and how you arrived at it, or say the stock existed, or that no cost applies, or that it did not happen) and offcuts with no weight (enter the weight). An odd-shaped offcut cannot be used or removed until the owner has weighed it, and all the offcuts of an order together cannot weigh more than its sheets. Until these are resolved the order's cost is shown PROVISIONAL; once it is final it is never restated.
 
 ## 18. Finance (owner)
 

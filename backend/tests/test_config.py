@@ -24,6 +24,20 @@ def test_overrides():
     assert (c.backup_dir, c.backup_copy_dir, c.log_dir, c.frontend_dist) == (Path("/b"), Path("/c"), Path("/l"), Path("/f"))
 
 
+def test_https_is_off_unless_asked_for():
+    assert load_config(GOOD).https is False and load_config(GOOD | {"RINAAZ_HTTPS": "1"}).https is True
+
+
+@pytest.mark.parametrize("https", [False, True])
+def test_the_login_cookie_travels_only_over_https_on_an_internet_server(tmp_path, https):
+    from fastapi.testclient import TestClient
+
+    from conftest import build_app
+    r = TestClient(build_app(tmp_path, https=https)).post("/api/login", json={"username": "owner", "password": "ownerpass1"})
+    cookie = r.headers["set-cookie"].lower()
+    assert r.status_code == 200 and "httponly" in cookie and ("secure" in cookie) is https
+
+
 def test_dirs_do_not_need_localappdata_when_explicit():
     env = {"RINAAZ_DB": "d", "RINAAZ_SECRET": "s" * 32, "RINAAZ_BACKUP_DIR": "/b", "RINAAZ_LOG_DIR": "/l"}
     assert load_config(env).log_dir == Path("/l")

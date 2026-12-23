@@ -145,6 +145,28 @@ def test_other_users_and_other_ips_are_unaffected(app):
     assert post(TestClient(app, client=("10.0.0.2", 1)), "owner", "ownerpass1").status_code == 200  # same name, other IP
 
 
+def test_one_address_cannot_guess_at_many_names_for_ever(app, clock):
+    there = TestClient(app, client=("203.0.113.9", 1))
+    assert [post(there, f"name{i}", "wrong-password").status_code for i in range(31)] == [401] * 30 + [429]
+    assert post(there, "owner", "ownerpass1").status_code == 429
+    assert post(TestClient(app, client=("10.0.0.2", 1)), "owner", "ownerpass1").status_code == 200
+    clock.now += 601
+    assert post(there, "owner", "ownerpass1").status_code == 200
+
+
+def test_a_success_clears_the_count_of_its_address(app):
+    shop = TestClient(app, client=("10.0.0.1", 1))
+    for _ in range(12):                                     # a whole shop behind one address, mistyping now and then
+        assert fail_times(shop, "owner", 4) == [401] * 4
+        assert post(shop, "owner", "ownerpass1").status_code == 200
+
+
+def test_the_addresses_of_one_ipv6_network_count_together(app):
+    codes = [post(TestClient(app, client=(f"2001:db8:1:2::{i:x}", 1)), "owner", "wrong-password").status_code for i in range(1, 7)]
+    assert codes == [401] * 5 + [429]
+    assert post(TestClient(app, client=("2001:db8:1:3::1", 1)), "owner", "ownerpass1").status_code == 200
+
+
 def test_username_case_does_not_dodge_the_lock(app):
     c = TestClient(app)
     for name in ("owner", "OWNER", "Owner", "oWNer", "owneR"):
