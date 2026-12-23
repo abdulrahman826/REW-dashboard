@@ -64,7 +64,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ops\windows\restart.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File ops\windows\status.ps1    # exit 0 only when running and healthy
 ```
 
-- Starting an already running, healthy server does nothing (`[skip] already running`). Add `-Foreground` to `start.ps1` to run it in the console (Ctrl+C stops it) and see its output.
+- Starting an already running, healthy server does nothing (`[skip] already running`). The window can be closed: the server keeps running. Add `-Foreground` to `start.ps1` to run it in the console and see its output; then Ctrl+C **or closing the window** stops it. `start.ps1` warns when no scheduled task would start the server again (section 5).
 - `status.ps1` shows the process, health and schema version, the listening address, the URLs (this PC and, in LAN mode, the shop-network address), database size, age of the newest backup and the state of the two scheduled tasks.
 - The server log is `<home>\logs\server.log`.
 - `stop.ps1` also writes `<home>\run\stopped.flag` (see 5.2).
@@ -185,6 +185,12 @@ From the repository folder:
 ```powershell
 git pull
 powershell -NoProfile -ExecutionPolicy Bypass -File ops\windows\update.ps1
+```
+
+**With an icon.** Run this once; it puts **Update RINAAZ** on the desktop. A double-click asks first, downloads the newest version of the default branch from GitHub and runs that version's `update.ps1`. It needs the internet and Node.js, but not Git or this folder. Whoever can push to that GitHub repository decides what runs on the PC: protect the account with two-factor sign-in.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File ops\windows\update-online.ps1 -MakeIcon
 ```
 
 `update.ps1`: (1) takes a safety backup (aborts if that fails), (2) keeps the running program as `app.previous\`, (3) builds the new web pages while the old server still runs (a failed build changes nothing), (4) stops the server, (5) copies the new backend and installs packages, (6) upgrades the database if the new program needs a newer schema (`migrate --yes`: its own verified backup first, then the staged procedure above), (7) starts it and checks health. `-SkipBuild` keeps the web pages that are already installed: use it only when nothing under `frontend\` changed.

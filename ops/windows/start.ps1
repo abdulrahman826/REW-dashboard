@@ -31,6 +31,7 @@ try {
     $vars = @{ RINAAZ_ENV_FILE = $L.EnvFile; RINAAZ_PID_FILE = $L.PidFile; RINAAZ_PORT = [string]$p; PYTHONUNBUFFERED = '1'; PYTHONUTF8 = '1' }
     if ($Foreground) {
         Write-Step info "serving on port $p (Ctrl+C stops it)"
+        if (-not $Scheduled) { Write-Step WARN 'closing this window stops RINAAZ. For everyday use run start.ps1 without -Foreground.' }
         Push-Location $L.Backend
         try {
             Invoke-WithEnv $vars { $ErrorActionPreference = 'Continue'; & $L.Python -m rinaaz.cli serve; $script:rc = $LASTEXITCODE }
@@ -54,6 +55,9 @@ try {
     }
     Write-Step ok "server running (schema version $($r.schema_version)); pid $(Get-ServerPid $L.PidFile)"
     Write-Step ok "on this PC: http://127.0.0.1:$p/"
+    Write-Step info 'you can close this window: RINAAZ keeps running.'
+    $task = Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.State -ne 'Disabled' -and "$($_.Actions.Arguments)" -like "*start.ps1*-HomeDir `"$($L.Home)`"*" }
+    if (-not $task) { Write-Step WARN 'nothing starts RINAAZ again after a crash or a restart of the PC. Run task-install.ps1 once to turn that on.' }
     if ($bind -eq '0.0.0.0') {
         $ips = @(Get-LanAddresses)
         if ($ips.Count) { foreach ($ip in $ips) { Write-Step ok "on the shop network: http://${ip}:$p/" } }

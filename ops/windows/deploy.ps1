@@ -11,7 +11,8 @@ try {
     Write-Step ok "backend copied to $($L.Backend)"
     Sync-Ops $L
     $ver = $null
-    if (Get-Command git -ErrorAction SilentlyContinue) { $ver = (& git -C $L.Repo rev-parse --short HEAD 2>$null) }
+    # a downloaded ZIP is not a git checkout: git's complaint about that would end this script (ErrorActionPreference Stop)
+    if ((Test-Path -LiteralPath (Join-Path $L.Repo '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) { $ver = (& git -C $L.Repo rev-parse --short HEAD 2>$null) }
     if (-not $ver) { $ver = Get-Date -Format 'yyyyMMdd-HHmmss' }
     [IO.File]::WriteAllText((Join-Path $L.Home 'app\VERSION'), "$ver`r`n")
     Write-Step ok "version $ver"
